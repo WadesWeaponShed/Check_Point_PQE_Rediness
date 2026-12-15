@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Check Point PQE Review - Open Public Edition</title>
+    <meta name="description" content="Post-quantum readiness assessment for Check Point site-to-site VPNs with optional gateway diagnostics.">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/hardening.css">
+    <link rel="stylesheet" href="/workbench.css">
+    <link rel="stylesheet" href="/login.css">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main class="app">
+      <section class="panel login-panel" id="loginPanel">
+        <div class="login-intro">
+          <h1 class="title-stack">
+            <span>Check Point PQE Review</span>
+            <span>Open Public Edition</span>
+          </h1>
+          <p class="lede">Review post-quantum readiness for your Check Point site-to-site VPNs.</p>
+          <p class="lede login-description">Review each VPN community’s IKE method, ML-KEM proposals and standard fallback. Check gateway versions and optional diagnostics across the domain.</p>
+          <p class="login-disclaimer">Independent third-party tool. Not created or supported by Check Point. PQE makes no configuration changes.</p>
+          <a class="login-guide" id="guideLink" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v15M12 5C8 2 4 3 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-2-1-6-2-10 1Z"/></svg>Read the quantum-safe VPN guide</a>
+          <button id="demoButton" type="button">Open sample assessment</button>
+          <a class="digest-link" href="/digest.html" target="_blank" rel="noreferrer">Checks and API commands ↗</a>
+        </div>
+
+        <form id="loginForm" class="grid-form" method="post" action="/api/login" autocomplete="off">
+          <div class="login-form-heading full-row"><h2>Connect to your environment</h2><p>Enter your management server connection details.</p></div>
+          <label class="full-row">
+            Management Host Type
+            <select id="managementType" name="managementType">
+              <option value="sms" selected>Security Management Server (SMS)</option>
+              <option value="smart1-cloud">Smart-1 Cloud</option>
+              <option value="mds">Multi-Domain Server (MDS) – Single Domain</option>
+            </select>
+          </label>
+          <label class="login-host">
+            Management Host
+            <input id="host" name="host" placeholder="mgmt.example.com" required autocomplete="off">
+          </label>
+          <label class="login-port">
+            Port
+            <input id="port" name="port" placeholder="443" inputmode="numeric" pattern="[0-9]{1,5}">
+          </label>
+          <label class="full-row">
+            Company Name (Optional)
+            <input id="customerName" placeholder="Company or organization name" maxlength="160" autocomplete="organization">
+          </label>
+          <label id="usernameField" class="full-row">
+            Username
+            <input id="username" name="username" required autocomplete="off">
+          </label>
+          <fieldset class="auth-mode">
+            <legend>Authentication</legend>
+            <label>
+              <input type="radio" name="authMode" value="password" checked>
+              Password
+            </label>
+            <label>
+              <input type="radio" name="authMode" value="api-key">
+              API Key
+            </label>
+          </fieldset>
+          <label id="passwordField" class="full-row">
+            Password
+            <input id="password" type="password" required autocomplete="off">
+          </label>
+          <label id="apiKeyField" class="full-row" hidden>
+            API Key
+            <input id="apiKey" disabled type="password" autocomplete="off">
+          </label>
+          <label id="domainField" class="full-row mds-field" hidden>
+            Domain
+            <input id="domain" name="domain" disabled placeholder="CMA/domain name or IP">
+          </label>
+          <label id="managementObjectField" class="full-row mds-field" hidden>
+            MDS Object Name (Optional)
+            <input id="managementObjectName" name="managementObjectName" disabled placeholder="Management server object">
+          </label>
+          <label class="check-row large-env-row full-row">
+            <input id="ignoreTls" name="ignoreTls" type="checkbox" checked>
+            Allow self-signed certificate
+            <span>Disables certificate verification.</span>
+          </label>
+          <label class="check-row large-env-row full-row">
+            <input id="largeEnvironmentMode" name="largeEnvironmentMode" type="checkbox">
+            Large environment mode
+            <span>Limit concurrent API requests for larger deployments.</span>
+          </label>
+          <div class="login-gateway full-row">
+            <label class="check-row"><input id="allowGatewayCheck" name="gatewayCheck" type="checkbox" checked autocomplete="off" aria-describedby="gatewayPermission">Enable gateway diagnostics</label>
+            <p id="gatewayPermission" class="subtle">Clear this checkbox for a read-only session. Diagnostics use your account’s assigned permissions, which may include write access. PQE makes no configuration changes. When you run an assessment, PQE checks SIC before reading <code>fw ctl get int use_mlkem_over_kyber</code> and <code>cpinfo -y all</code> on each managed gateway or member in this domain. You can turn off the version check in Assessment scope.</p>
+          </div>
+          <div id="loginStatus" class="status-card disconnected" role="status">Not connected.</div>
+          <button class="primary" type="submit" id="loginButton">Log in</button>
+          <div class="login-backend full-row">
+            <div id="backendStatus" class="status-card disconnected" role="status">Checking local backend...</div>
+            <details class="login-diagnostics"><summary>Connection diagnostics</summary><dl id="loginDiagnostics" class="diagnostics"></dl></details>
+          </div>
+        </form>
+        <div class="login-credit">
+          <a class="creator-link" href="https://github.com/WadesWeaponShed/" target="_blank" rel="noreferrer"><img src="/creator-avatar.png" width="56" height="56" alt="Adam F.'s GitHub avatar"><span><span class="creator-caption">Created by Adam F.</span><span class="creator-name">WadesWeaponShed <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></span></span></a>
+        </div>
+      </section>
+
+      <section class="workspace hidden" id="workspace" hidden>
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="connectionLabel">Not connected</p>
+            <h1 class="title-stack compact" id="pageTitle" tabindex="-1">
+              <span>Check Point PQE Review</span>
+              <span>Open Public Edition</span>
+            </h1>
+            <p class="topbar-description" id="connectionInfo"></p>
+            <p class="topbar-description">Independent third-party tool. Not created, endorsed or supported by Check Point.</p>
+          </div>
+          <div class="actions">
+            <button id="scanButton" class="primary" form="scopeForm" aria-describedby="selection scopeHelp" disabled>Run assessment</button>
+            <button id="cancelScanButton" type="button" hidden>Cancel scan</button>
+            <details class="export-menu" id="exportMenu" inert>
+              <summary>Export reports</summary>
+              <div class="export-options">
+                <button id="json" type="button">Save JSON</button>
+                <button id="gatewayCsv" type="button">Save gateway CSV</button>
+                <button id="csv" type="button">Save VPN checks CSV</button>
+                <button id="debug" type="button">Save redacted debug JSON</button>
+                <button id="print" type="button">Print summary / Save as PDF</button>
+                <button id="printAll" type="button">Print all community details</button>
+                <button id="reportButton" type="button" disabled>Compare assessments</button>
+                <p>The full JSON includes names and IDs for comparison. Debug JSON replaces object names and omits hostnames and IDs.</p>
+              </div>
+            </details>
+            <button id="logoutButton">Log out</button>
+          </div>
+        </header>
+
+        <section class="panel scope-panel">
+          <form id="scopeForm">
+            <details id="scopeDetails" open>
+              <summary><span>Assessment scope</span><small id="selection" aria-live="polite"></small></summary>
+              <fieldset id="scopeFields">
+                <div class="scope-fields">
+                  <label>Post-quantum goal<select id="goal"><option value="readiness">Migration readiness</option><option value="required">Require post-quantum exchange</option></select></label>
+                  <p id="scopeHelp" class="subtle" role="status"></p>
+                </div>
+                <div class="gateway-check" id="gatewayChoice">
+                  <label class="check-row"><input type="checkbox" id="gatewayCheck" checked aria-describedby="gatewayHelp">Check the gateway ML-KEM override</label>
+                  <p id="gatewayHelp" class="subtle">Includes all managed gateways and cluster members in this domain, even outside a VPN. Only targets that pass SIC receive <code>fw ctl get int use_mlkem_over_kyber</code>.</p>
+                  <div class="version-choice">
+                    <label class="check-row"><input type="checkbox" id="versionCheck" checked aria-describedby="versionHelp">Read installed release and Jumbo Hotfix take</label>
+                    <p id="versionHelp" class="subtle">Reads the line after <code>[CPshared]</code> in <code>cpinfo -y all</code> output. Both checks share one script per target.</p>
+                  </div>
+                </div>
+                <p class="subtle" id="gatewayReconnect" hidden>To check the ML-KEM override, log in again with gateway diagnostics enabled.</p>
+                <div class="community-head"><strong id="communityLabel">VPN communities</strong><button type="button" id="all">Select all</button><button type="button" id="none">Clear selection</button></div>
+                <div id="communityList" class="communities" role="group" aria-labelledby="communityLabel"></div>
+                <p id="discoveryWarnings" class="notice" hidden></p>
+              </fieldset>
+            </details>
+          </form>
+        </section>
+        <div class="run-state" id="runState" hidden><div class="status-card" id="runMessage" role="status"></div></div>
+        <section class="panel" id="emptyState">
+          <h2 id="emptyTitle">Ready to assess</h2>
+          <p id="emptyHelp">All gateways are included. Select any VPN communities to assess, then run the assessment.</p>
+        </section>
+        <div id="results" hidden>
+          <section class="summary-grid" id="summaryGrid" aria-label="Filter results by status"></section>
+          <section class="panel has-workbench" id="hardeningChecksPanel" aria-label="Assessment checks">
+            <div id="scanStatus"><span id="resultScope"></span></div>
+            <button type="button" id="debugSummary" aria-controls="commandPanel"></button>
+            <details id="exchangePanel" hidden>
+              <summary>Key exchange by community <small id="exchangeCounts"></small></summary>
+              <div id="exchangeTable"></div>
+            </details>
+            <div class="notice" id="coverage" hidden></div>
+            <div class="notice" id="comparison" hidden></div>
+            <div class="workbench" id="checksList">
+              <nav class="wb-nav" aria-label="Gateway status and VPN checks">
+                <div class="wb-filters">
+                  <input type="search" id="search" placeholder="Find a gateway, community or check" aria-label="Find a gateway, community or check">
+                  <select id="status" aria-label="Filter by status"><option value="">All statuses</option><option value="finding">Review</option><option value="unknown">Unknown</option><option value="met">Meets goal</option><option value="na">Not applicable</option></select>
+                  <select id="severity" aria-label="Filter by severity"><option value="">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="info">Information</option></select>
+                </div>
+                <p class="wb-count" id="resultCount" role="status"></p>
+                <div class="wb-nav-list" id="navList"></div>
+                <div class="wb-nav-footer">
+                  <button class="wb-resource-link" type="button" id="apiLink" aria-controls="commandPanel">API Collection</button>
+                  <a class="wb-resource-link" id="digestLink" href="/digest.html" target="_blank" rel="noreferrer">Checks and API commands</a>
+                  <a class="wb-resource-link" id="vpnGuide" target="_blank" rel="noreferrer">VPN Guide</a>
+                </div>
+              </nav>
+              <section id="selectedCheckEvidence" class="wb-detail" tabindex="-1" aria-label="Selected check evidence">
+                <div class="wb-evidence-toolbar" id="toolbar" hidden>
+                  <p class="wb-evidence-context" id="checkContext"></p>
+                  <div class="wb-pager">
+                    <button type="button" id="previous">Previous</button>
+                    <span class="wb-position" id="position" aria-live="polite"></span>
+                    <button type="button" id="next">Next</button>
+                  </div>
+                  <button type="button" class="wb-back" id="back">Back to checks</button>
+                </div>
+                <div class="wb-evidence-content" id="checkContent"></div>
+              </section>
+            </div>
+          </section>
+          <section class="panel api-collection-panel" id="commandPanel">
+            <details class="api-collection-details" id="evidence">
+              <summary class="api-collection-summary">
+                <div><h2>API Collection</h2><p>Review request failures, missing evidence and inventory.</p></div>
+              </summary>
+              <div id="inventory"></div>
+            </details>
+          </section>
+        </div>
+      </section>
+    </main>
+    <template id="gatewayOverrideNote">
+      <aside class="gateway-override-note" role="note">
+        <p><strong class="gateway-override-title">Understanding use_mlkem_over_kyber override:</strong>In a mixed environment, when the PQC algorithm setting in SmartConsole is Kyber (<strong>Quantum Safe Key Exchange is unchecked on the VPN community)</strong>, you can set a kernel parameter on the Security Gateway that support ML-KEM to bypass this setting and enforce he use of ML-KEM instead. To enable the kernel parameter, run on the Security Gateway in Expert mode:</p>
+        <code class="manual-command">&#x20;fw ctl set -f int use_mlkem_over_kyber 1</code>
+      </aside>
+    </template>
+    <template id="standardFallbackExamples">
+      <div class="fallback-examples">
+        <p>This can only be done via the Management API. Below are sample commands.</p>
+        <p class="example-scope">These examples change both phases of a custom encryption suite. They assume Quantum Safe Key Exchange is enabled in both phases and Phase 2 PFS is on. The app never runs these commands.</p>
+        <h5>Meshed VPN Community</h5>
+        <pre><code>mgmt_cli -r true set vpn-community-meshed name "MyIntranet" ike-phase-1.use-standard-proposal false ike-phase-2.use-standard-proposal false</code></pre>
+        <h5>Star VPN Community</h5>
+        <pre><code>mgmt_cli -r true set vpn-community-star name "MyStar" ike-phase-1.use-standard-proposal false ike-phase-2.use-standard-proposal false</code></pre>
+      </div>
+    </template>
+    <dialog id="reports" aria-labelledby="reportTitle">
+      <form method="dialog"><div class="table-head"><h2 id="reportTitle">Compare assessments</h2><button>Close</button></div></form>
+      <p id="reportContext"></p>
+      <p>Load an earlier community assessment saved as PQE JSON for the same management server, domain, API version, communities, goal and gateway diagnostic settings, including the version check. Files stay in this browser.</p>
+      <label>Earlier report<input id="import" type="file" accept=".json,application/json"></label>
+      <p id="importStatus" role="status"></p>
+      <button id="forget" hidden>Clear comparison</button>
+    </dialog>
+    <div id="printView" hidden></div>
+  </body>
+</html>

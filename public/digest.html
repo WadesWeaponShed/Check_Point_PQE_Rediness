@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- Generated from PQE-DIGEST.md and offline fixtures by npm run guide:build. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Checks and API commands · Check Point PQE</title>
+  <link rel="stylesheet" href="digest.css">
+  <script defer src="digest.js"></script>
+</head>
+<body>
+  <header>
+    <div><p>Check Point PQE Review</p><h1>Checks and API commands</h1>
+      <small>December 14, 2026 · VPN configuration and gateway diagnostics · Offline validation</small>
+    </div>
+    <div class="actions"><a class="primary" href="#request-examples">Inspect requests</a><button id="print" type="button">Print guide</button></div>
+  </header>
+  <div class="layout">
+    <nav aria-label="Guide sections">
+      <label for="query">Find a command or check</label>
+      <div class="search"><input type="search" id="query" placeholder="Try ML-KEM or Q2"><button id="reset" hidden type="button">Clear</button></div>
+      <div class="meta"><span id="count" role="status"></span><button type="button" id="mode">Read all</button></div>
+      <div id="links"><h3>Start here</h3><a href="#review-priorities">Review priorities</a>
+<a href="#worked-example">Worked example</a>
+<h3>Management API</h3><a href="#collection-flow">Collection flow</a>
+<a href="#command-inventory">Command inventory</a>
+<a href="#externally-managed-gateways">Externally Managed Gateways</a>
+<a href="#gateway-diagnostics">Gateway diagnostics</a>
+<a href="#request-examples">Request examples</a>
+<h3>Check logic</h3><a href="#check-index">Check index</a>
+<a href="#q1-community-ike-method"><b>Q1</b> Community IKE method</a>
+<a href="#q2-proposal-contents"><b>Q2</b> Proposal contents</a>
+<a href="#q4-tunnel-settings"><b>Q4</b> Tunnel settings</a>
+<a href="#q5-phase-2-pfs"><b>Q5</b> Phase 2 PFS</a>
+<a href="#x1-community-access"><b>X1</b> Community access</a>
+<h3>Validation</h3><a href="#reading-a-report">Reading a report</a>
+<a href="#offline-verification">Offline verification</a>
+<a href="#review-workbook">Review workbook</a></div>
+      <select aria-label="Choose a section" id="chapters"></select>
+    </nav>
+    <main>
+      <div id="empty" hidden><h2>No matching sections</h2><p>Try a check ID, field name or shorter phrase.</p></div>
+      <section id="review-priorities"><h2 tabindex="-1">Review priorities</h2>
+<p><strong>Start with Gateway PQE Support Status.</strong> Every assessment lists visible security gateways and clusters in the selected management domain, including gateways outside any VPN. Optional diagnostics show each eligible gateway or cluster member’s Kyber override, installed release and Jumbo Hotfix take. For selected site-to-site VPNs, five checks assess the saved configuration, including whether peers can still choose a conventional exchange. Live negotiation remains unverified until you check both ends of the tunnel.</p>
+<p><a href="#worked-example">Walk through the sample</a> · <a href="#reading-a-report">Investigate failures and Unknown results</a> · <a href="#request-examples">Inspect a request</a> · <a href="#externally-managed-gateways">Review external gateways</a> · <a href="#gateway-diagnostics">Check SIC and the gateway flag</a> · <a href="#check-index">Read the five checks</a> · <a href="#review-workbook">Review a discrepancy</a></p>
+<p>PQE can use <strong>eight versioned configuration commands</strong> and, when enabled, <strong>three diagnostic commands</strong>. It reads VPN community settings, key exchange profiles and gateway information. It never requests firewall rules, policy packages, layers or usage history. X1 uses fields from the community itself. The app recommends changes and makes no changes to management.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Start here</th>
+<th>What to compare</th>
+<th>Why it matters</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1 · IKE method</td>
+<td>Check the community’s IKE method in Q1. Review gateway releases and hotfixes separately in <strong>Gateway PQE Support Status</strong>.</td>
+<td>The community’s configured IKE method and a gateway’s runtime compatibility answer different questions.</td>
+</tr>
+<tr>
+<td>2 · Proposals</td>
+<td>Check each phase’s proposal switches before inspecting the multiple key exchange profile.</td>
+<td>Management can return a saved ML-KEM profile even when the phase has multiple key exchanges disabled.</td>
+</tr>
+<tr>
+<td>3 · Goal</td>
+<td>In Q2, compare the key exchange for each phase with the selected goal.</td>
+<td>Optional ML-KEM can meet the migration goal. Requiring it affects compatibility with peers that still need fallback.</td>
+</tr>
+<tr>
+<td>4 · Coverage</td>
+<td>Review the suite in Q4, Phase 2 Perfect Forward Secrecy (PFS) in Q5 and community access in X1.</td>
+<td>An approved suite can still have PFS disabled. X1 identifies service exclusions and Wire Mode settings.</td>
+</tr>
+</tbody></table></div>
+<h3>What a result means</h3>
+<ul>
+<li><strong>Review</strong> (<code>finding</code>) means a programmed condition matched. Read the evidence and recommendation before acting.</li>
+<li><strong>Meets goal</strong> (<code>met</code>) is specific to one check. A phase can meet the Q2 migration goal while still allowing standard fallback.</li>
+<li><strong>Unknown</strong> (<code>unknown</code>) means a needed value or interpretation is missing. A known blocker can take precedence over missing evidence.</li>
+<li><strong>Not applicable</strong> (<code>na</code>) explains an intentional exclusion, such as a separate Phase 2 exchange when PFS is off.</li>
+</ul>
+<p>Custom, Suite-B-GCM-128 and Suite-B-GCM-256 each produce <strong>six results per community</strong>. Q1, Q4, Q5 and X1 each run once. Q2 reports the proposal and fallback decision together, once for Phase 1 and once for Phase 2. VPN A, VPN B and missing or unrecognized suites produce <strong>five results</strong> because Q2 reports one unresolved result. These counts apply to both star and mesh communities, including those with zero or one visible gateway.</p>
+<p><strong>API Collection</strong> separates management requests from checks calculated locally. <a href="#reading-a-report">Reading a report</a> shows how a Suite-B community can pass the suite check and still offer a standard exchange only.</p>
+</section>
+<section id="worked-example"><h2 tabindex="-1">Worked example</h2>
+<p>In the <a target="_blank" rel="noreferrer" href="http://127.0.0.1:3182/">local app</a>, choose <strong>Open sample assessment</strong>. <strong>Gateway PQE Support Status</strong> opens above <strong>VPN Communities</strong>. No scripts run in sample mode.</p>
+<p>Find <strong>Denver-Branch</strong> among the six gateways. Its simulated SIC test succeeds and <strong>Installed / JHF</strong> shows <strong>R82 · Take 39</strong>. The <strong>PQE support</strong> column shows <strong>Hybrid Kyber</strong> and recommends upgrading to R82 JHF Take 41 or higher for standard ML-KEM. The override reading is unavailable, but the installed version is sufficient for this recommendation.</p>
+<p><strong>Standalone-Gateway</strong> runs R82.10 Take 24 and belongs to no community. Its simulated override reads 0. The Take 41 threshold applies only to R82. Chicago-Hub and Boston-Branch run R82.20 Take 12. Depot-Edge fails SIC and skips the script.</p>
+<p>The sample starts with <strong>Migration readiness</strong> and all three communities. In the sidebar, open <strong>Partner-East → Externally Managed Gateways</strong> to find <strong>Partner-Gateway</strong> by name and IP address. Then compare the two phases under <strong>Partner-East</strong>.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Community</th>
+<th>Observed settings</th>
+<th>Assessment</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Partner-East</td>
+<td>IKEv2 only. Both phases offer ML-KEM-768 and a standard proposal.</td>
+<td>Q1 and both Q2 phases meet the migration criteria. Both Q2 titles read “ML-KEM optional: <strong>Standard Fallback Allowed</strong>”. X1 flags implied acceptance for satellite gateways. The external gateway’s capabilities need separate confirmation.</td>
+</tr>
+<tr>
+<td>Distribution Centers</td>
+<td>IKEv1 is allowed. Phase 1 has ML-KEM-1024 configured but inactive and offers a standard exchange with DH group 14. Both phases use AES-128. Phase 2 PFS is off.</td>
+<td>Q1, Q2 Phase 1, Q4 and Q5 flag gaps. Q2 shows <strong>Standard only</strong> for Phase 1 and <strong>N/A</strong> for Phase 2.</td>
+</tr>
+<tr>
+<td>Branch Mesh</td>
+<td>IKEv2 only. Both phases require ML-KEM. Phase 2 PFS is on.</td>
+<td>All six community results meet the sample criteria. Both phases require ML-KEM-768 with standard fallback disabled. Check a live tunnel to see which method the gateways used.</td>
+</tr>
+</tbody></table></div>
+<p>Expand <strong>Distribution Centers</strong> to review three related results.</p>
+<ul>
+<li><strong>Quantum Safe Key Exchange Disabled</strong> shows why Phase 1 uses only standard key exchange even though the community has ML-KEM-1024 configured. <strong>Community ML-KEM overrides</strong> lists Chicago-Hub with a simulated <code>use_mlkem_over_kyber = 1</code>. This override cannot enable the community setting. Depot-Edge has no verified reading because its SIC test failed.</li>
+<li><strong>Phase 2 Key Exchange Depends on Phase 1</strong> explains why there is no independent Phase 2 exchange to assess. Q5 flags disabled PFS separately.</li>
+<li><strong>Tunnel Cryptography Requires Improvement</strong> identifies AES-128 in both phases and DH group 14 in Phase 1. Compare them with the options in <strong>Supported PQE Ciphers</strong>.</li>
+</ul>
+<p>Open <strong>Key exchange by community</strong> to compare both phases, <strong>Encryption suite</strong> and <strong>Phase 2 PFS</strong> (On, Off or Unknown) on one row. The printed report includes these columns too. Chicago-Hub’s simulated override is 1, while Partner-East allows standard fallback. Branch Mesh requires ML-KEM in its configuration even though Denver-Branch needs an upgrade to support it.</p>
+<p>Under <strong>Assessment scope</strong>, choose <strong>Clear selection</strong> and <strong>Run again</strong>. All six gateway records remain visible with zero VPN checks. Select only Partner-East and run again for six VPN results and the same six gateway records. Switch to <strong>Require post-quantum exchange</strong> and run again. Both Q2 results become high findings because the standard proposal allows fallback. The exchange labels stay the same because the configuration did not change.</p>
+<p>Select all three communities to reproduce these totals.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Sample selection</th>
+<th align="right">Results</th>
+<th align="right">Review</th>
+<th align="right">Unknown</th>
+<th align="right">Meets goal</th>
+<th align="right">N/A</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Migration readiness</td>
+<td align="right">18</td>
+<td align="right">5</td>
+<td align="right">0</td>
+<td align="right">12</td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Require post-quantum exchange</td>
+<td align="right">18</td>
+<td align="right">7</td>
+<td align="right">0</td>
+<td align="right">10</td>
+<td align="right">1</td>
+</tr>
+</tbody></table></div>
+<p>The <span class="file">sample <code>src/workflows/pqe/sample.js</code></span> sends a prepared snapshot to the evaluator without a management connection. The <a href="#offline-verification">offline command audit</a> separately exercises request construction.</p>
+</section>
+<section id="collection-flow"><h2 tabindex="-1">Collection flow</h2>
+<ol>
+<li><strong>Connect</strong> to an SMS, Smart-1 Cloud tenant or selected MDS domain/CMA. The login form selects <strong>Enable gateway diagnostics</strong> by default. This requests the account’s assigned permissions, which can include write privileges. Clear the checkbox before logging in for a read-only session limited to inventory and VPN configuration. PQE uses the same primary session for all operations and never changes configuration. It asks <code>show-api-versions</code> for support, preferring v2.2, then v2.1, then v2. Unsupported versions stop discovery.</li>
+<li><strong>Discover</strong> both star and meshed communities. An unavailable list raises a warning. If discovery returns no communities, the active session still supports a gateway-only assessment.</li>
+<li><strong>Select</strong> a goal and any communities to review. Only UIDs from this session are valid. Duplicate selections are collapsed. An empty list (<code>communityUids: []</code>) skips community details, profiles and all VPN checks. The goal changes Q2 scoring and never triggers extra reads.</li>
+<li><strong>Collect</strong> community details and any incomplete profile references from the community’s two phases. On every run, page through the gateway and interoperable device inventories for UIDs, names, types, configured versions and external addresses. The collector limits concurrent work to four items per stage before framework throttling.</li>
+<li><strong>Check gateways</strong> when the session allows diagnostics. Under <strong>Assessment scope</strong>, the browser selects both <strong>Check the gateway ML-KEM override</strong> and <strong>Read installed release and Jumbo Hotfix take</strong> by default. Clear the version check for an override-only assessment or clear the override check to skip diagnostics for this run. Diagnostics cover <strong>all eligible targets in the domain</strong>, even when you clear the community selection. <a href="#gateway-diagnostics">See the SIC and script sequence</a>.</li>
+<li><strong>Evaluate</strong> each selected community once. The gateway inventory and diagnostics have their own results. Gateway releases, hotfixes, SIC and script output never alter the community scores. A stopped assessment or expired session discards the partial report. Logout closes the primary session.</li>
+</ol>
+<p>Login, version discovery and logout are separate from the configuration and diagnostic commands. The app exposes no generic command route. The guide’s request viewer contains offline examples only.</p>
+<p>Code · <span class="file">Request boundaries <code>src/server.js</code></span> · <span class="file">Session handling <code>src/session-manager.js</code></span> · <span class="file">Discovery <code>src/workflows/pqe/collect.js#L42</code></span> · <span class="file">Collection <code>src/workflows/pqe/collect.js#L293</code></span></p>
+</section>
+<section id="command-inventory"><h2 tabindex="-1">Command inventory</h2>
+<p>List requests use <code>limit: 500</code> and start at <code>offset: 0</code>. Standard and full refer to <code>details-level</code>. A detail response must match its requested identity.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Management API command</th>
+<th>When PQE sends it</th>
+<th>What PQE uses</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>show-vpn-communities-star</code></td>
+<td>Standard list at login</td>
+<td>Star names and UIDs for selection</td>
+</tr>
+<tr>
+<td><code>show-vpn-communities-meshed</code></td>
+<td>Standard list at login</td>
+<td>Mesh names and UIDs for selection</td>
+</tr>
+<tr>
+<td><code>show-vpn-community-star</code></td>
+<td>Full by <code>uid</code> for each selected star</td>
+<td>Center and satellite membership, center mesh flag, IKE method, suite, phases, exception count and access settings</td>
+</tr>
+<tr>
+<td><code>show-vpn-community-meshed</code></td>
+<td>Full by <code>uid</code> for each selected mesh</td>
+<td>Membership, IKE method, suite, phases, exception count and access settings</td>
+</tr>
+<tr>
+<td><code>show-multiple-key-exchanges</code></td>
+<td>Full by <code>uid</code> or <code>name</code> for unresolved profiles in Custom and Suite-B-GCM phases</td>
+<td>Base group and additional method lists 1 through 7 for Q2, plus Custom DH checks in Q4</td>
+</tr>
+<tr>
+<td><code>show-gateways-and-servers</code></td>
+<td>Paged inventory on every run</td>
+<td>Gateway and cluster UID, name, type, configured version and external management information</td>
+</tr>
+<tr>
+<td><code>show-interoperable-devices</code></td>
+<td>Full, paged inventory on every run</td>
+<td>External device UID, name and reported IPv4 or IPv6 addresses</td>
+</tr>
+<tr>
+<td><code>show-simple-cluster</code></td>
+<td>Full by cluster UID, only for diagnostics</td>
+<td>Member identities for SIC and script targeting</td>
+</tr>
+</tbody></table></div>
+<p>PQE reuses complete embedded profiles. It skips extra profile reads for disabled multiple key exchanges and Phase 2 with PFS off. The same selector is looked up once.</p>
+<p>To compare a mesh with SmartConsole, use a read-only management session and the <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/latest/APIs/index.html#cli/show-vpn-community-meshed~v2.2.1">full community command</a>. Substitute the community name in this example. The app selects the same object by UID. Keep the full response private because it can contain certificate and authentication material.</p>
+<pre><code class="language-text">mgmt_cli show vpn-community-meshed name &quot;Example Mesh&quot; details-level full --format json
+</code></pre>
+<p><strong>Gateway inventory</strong> · Every run reads both domain inventories once, with one request per page and no additional requests for individual external peers. If diagnostics are enabled, only eligible clusters require an additional read to identify their members.</p>
+<p><strong>API v2</strong> omits encrypted traffic acceptance, service exclusions and Wire Mode details. Expect a coverage warning when communities are selected. Check X1 manually where the fields are absent. See the <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/latest/APIs/index.html">Management API reference</a> and the <span class="file">implementation map <code>API-MAP.md</code></span>.</p>
+</section>
+<section id="externally-managed-gateways"><h2 tabindex="-1">Externally Managed Gateways</h2>
+<p><strong>Before enabling PQE</strong>, contact the administrator of each external gateway participating in the VPN. Confirm that the gateway supports IKEv2 and that both ends are configured to use the same ML-KEM method. Agree on whether to allow standard fallback. Test tunnel establishment and rekey together before requiring post-quantum protection. An incompatible peer could lose connectivity when fallback is disabled.</p>
+<p>Expand a VPN community in the sidebar. <strong>Externally Managed Gateways</strong> appears last when the app can confirm at least one external member. The table lists each peer by <strong>Name</strong> and <strong>IP Address</strong>, even with diagnostics off. A shared peer appears once in each community it belongs to.</p>
+<p>Unreadable communities and gateway-only assessments have no external member table. <strong>Gateway PQE Support Status</strong> and the gateway CSV still cover the domain inventory. External gateways receive no SIC tests or scripts. Listing them adds no API requests, leaves VPN scores unchanged and does not confirm PQE readiness.</p>
+<p>PQE matches gateway UIDs across the domain inventory, the interoperable device list and typed gateway references from selected star and mesh communities. For example, a community can return an <code>interoperable-device</code> with a name and UID but no IP. PQE uses the matching device record to supply its IPv4 or IPv6 address.</p>
+<p><strong>Not reported</strong> means the address was unavailable. Check the object in SmartConsole and review <code>show-interoperable-devices</code> in <strong>API Collection</strong>. If the list request failed, check the selected domain and permissions to read interoperable devices.</p>
+</section>
+<section id="gateway-diagnostics"><h2 tabindex="-1">Gateway diagnostics</h2>
+<p><strong>The kernel flag answers one question.</strong> When the profile specifies Kyber, will this member substitute ML-KEM? Check Point documents this override in its <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">quantum-safe VPN guidance</a>. A separate setting controls standard fallback.</p>
+<h3>Which gateways receive the check</h3>
+<p>Keep <strong>Enable gateway diagnostics</strong> selected only with an account authorized to test Secure Internal Communication (SIC) and <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.10/WebAdminGuides/EN/CP_R82.10_SecurityManagement_AdminGuide/Content/Topics-SECMG/Running_Scripts.htm">run one-time scripts</a>. If the server returns a read-only session, PQE stays in configuration-only mode. No automatic privilege change or alternate login is attempted.</p>
+<p>The inventory covers visible gateways and clusters in the management domain, including gateways outside any VPN. Management-only hosts and log servers are excluded.</p>
+<p>PQE uses the inventory UID for managed simple gateways. For clusters, it obtains individual member UIDs from the cluster detail reply. A name alone cannot authorize a check. Each eligible UID is tested once. Cluster objects, external devices, unsupported types and unverified members receive no script. The browser cannot supply a command or target list.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Management API operation</th>
+<th>Request</th>
+<th>Required result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>test-sic-status</code></td>
+<td>One gateway or member <code>uid</code></td>
+<td>A fresh <code>sic-status</code> of <code>communicating</code>. Any other response, denial or error skips the script.</td>
+</tr>
+<tr>
+<td><code>run-script</code></td>
+<td>One target UID, the fixed script for the selected diagnostic mode and a 30-second timeout</td>
+<td>A completed result or a task ID to follow. No shell arguments are accepted from the browser.</td>
+</tr>
+<tr>
+<td><code>show-task</code></td>
+<td>Returned <code>task-id</code> and full details as needed</td>
+<td>One successful task and one matching execution. A conflicting identity, error or ambiguous result leaves the override Unknown.</td>
+</tr>
+</tbody></table></div>
+<h3>ML-KEM override</h3>
+<p>Both modes use the same <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82/WebAdminGuides/EN/CP_R82_SecurityGateway_Guide/Content/Topics-FWG/Kernel-Parameters/FireWall-Kernel-Parameters.htm">integer kernel parameter read</a>. This is the entire script when version checking is off.</p>
+<pre><code class="language-sh">fw ctl get int use_mlkem_over_kyber
+</code></pre>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Decoded output</th>
+<th>Member interpretation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>use_mlkem_over_kyber = 0</code></td>
+<td>Override off. A profile can still require ML-KEM directly.</td>
+</tr>
+<tr>
+<td><code>use_mlkem_over_kyber = 1</code></td>
+<td>Override on. Configured Kyber is replaced with ML-KEM. A standard proposal can still be available.</td>
+</tr>
+<tr>
+<td>No verified value</td>
+<td>Unknown. Check the SIC status, permissions, release, hotfix and task result.</td>
+</tr>
+</tbody></table></div>
+<h3>Installed release and Jumbo Hotfix take</h3>
+<p>When <strong>Read installed release and Jumbo Hotfix take</strong> is selected, PQE uses the fixed <code>PQE ML-KEM and JHF</code> script. It includes <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/CPUSE/Content/Topics/Gaia-Clish-Syntax.htm">Check Point’s package listing command</a>, <code>cpinfo -y all 2&gt;&amp;1</code>. A fixed <code>awk</code> filter on the gateway selects the line immediately following a single <code>[CPshared]</code> header. Version detection adds no Management API command, extra SIC test or second script. Clearing the option selects <code>PQE ML-KEM override</code>.</p>
+<p>For example, this package entry identifies <strong>R82.10</strong> and <strong>Jumbo Hotfix take 24</strong>.</p>
+<pre><code class="language-text">[CPshared]
+HOTFIX_R82_10_JUMBO_HF_MAIN Take: 24
+</code></pre>
+<p>The script returns two records in order, one for the override and one for the package line. Each record contains a filtered value or a fixed failure marker. PQE accepts a positive take from 1 through 9999. A missing, malformed or ambiguous package match leaves the installed release unverified.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Issue in API Collection</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>getter_failed</code> or <code>unexpected_output</code></td>
+<td>The override read failed or its output did not match the expected assignment. The package reading may still be valid.</td>
+</tr>
+<tr>
+<td><code>cpinfo_failed</code></td>
+<td>The package command failed. Verify its availability and permissions on this member.</td>
+</tr>
+<tr>
+<td><code>cpshared_missing</code> or <code>cpshared_ambiguous</code></td>
+<td>The package output contained zero or multiple CPshared headers. Check the format on this member.</td>
+</tr>
+<tr>
+<td><code>hotfix_unknown</code></td>
+<td>PQE could not verify the Jumbo Hotfix package and take. Check the line directly after the header.</td>
+</tr>
+<tr>
+<td><code>unexpected_records</code></td>
+<td>The task returned more than two records. PQE rejects both readings. Check the response format.</td>
+</tr>
+<tr>
+<td><code>release_mismatch</code></td>
+<td>Compare the installed release with management’s version for this target. A member’s release is checked independently of its parent cluster.</td>
+</tr>
+</tbody></table></div>
+<p>The framework decodes the task response from Base64. PQE checks the task and target, validates the expected override assignment and, when requested, parses the filtered package evidence. Raw responses, package listings, task logs and SIC messages stay out of exports. Stopping a scan prevents further diagnostic steps and discards results. It cannot recall a script already sent.</p>
+<h3>PQE support by version</h3>
+<p><strong>Gateway PQE Support Status</strong> opens above <strong>VPN Communities</strong>. <strong>Configured</strong> shows the management object’s release. With version checking on, <strong>PQE support</strong> uses only the <strong>Installed / JHF</strong> reading verified after successful SIC for that gateway or cluster member. The app never substitutes the parent cluster’s version or the override value. The result adds no requests and leaves VPN scores unchanged.</p>
+<p><strong>PQE support by version</strong> opens expanded so you can compare releases. Select the heading to collapse it. Both print views and the gateway CSV include each member’s support result and any upgrade recommendation.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Installed software</th>
+<th>Site-to-site VPN capability</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Earlier than R82, including R81.20</td>
+<td>No native post-quantum key exchange.</td>
+</tr>
+<tr>
+<td>R82 below Take 41</td>
+<td>Hybrid key exchange with Kyber. <strong>Upgrade to R82 Jumbo Hotfix Take 41 or higher</strong> for standardized ML-KEM.</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82/WebAdminGuides/EN/CP_R82_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">R82 Take 41 or higher</a></td>
+<td>Supports standardized ML-KEM.</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.10/WebAdminGuides/EN/CP_R82.10_RN/Content/Topics-RN/Whats-New.htm">R82.10 and above</a></td>
+<td>Includes standard ML-KEM for VPNs and hybrid X25519MLKEM768 for HTTPS Inspection. PQE groups R82.10 and <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">R82.20</a> together and does not assess HTTPS Inspection.</td>
+</tr>
+</tbody></table></div>
+<p>Unverified or unlisted releases get no upgrade recommendation. Review the override and version readings separately. <strong>Not run</strong> means diagnostics were off, the member was skipped or SIC failed. <strong>Unknown</strong> means PQE could not verify a reading. The sample labels its simulated output. <strong>API Collection</strong> shows inventory, request counts and validation issues.</p>
+<p>If the run says <strong>Configuration only</strong>, check <strong>Assessment scope</strong>. If the gateway checkbox is unavailable, save any reports you need and log in again with <strong>Enable gateway diagnostics</strong> selected. A server restart is unnecessary.</p>
+<p>See <strong>Key exchange by community</strong> for the Q2 results. A phase may require post-quantum exchange even when the gateway override is off. A setting of 1 alone cannot prove a tunnel is restricted to post-quantum exchange or that it negotiated ML-KEM.</p>
+<p>Code · <span class="file">Gateway types <code>src/workflows/pqe/collect.js#L100</code></span> · <span class="file">Target selection <code>src/workflows/pqe/collect.js#L122</code></span> · <span class="file">UID deduplication <code>src/workflows/pqe/collect.js#L253</code></span> · <span class="file">SIC and output validation <code>src/workflows/pqe/gateway.js</code></span> · <span class="file">Task polling <code>src/session-manager.js</code></span></p>
+</section>
+<section id="request-examples"><h2 tabindex="-1">Request examples</h2>
+<aside id="explorer" aria-label="Simulated requests">
+<h3>Inspect a simulated request</h3>
+<p>Compare the fields PQE sends by API version. These offline examples use fictional identifiers. No requests leave this page.</p>
+<div class="choices">
+<label>API version<select id="version"><option>v2</option><option>v2.1</option><option>v2.2</option></select></label>
+<label>Command and context<select id="request"></select></label>
+</div>
+<div class="codebox"><button id="copy" type="button">Copy JSON</button><pre id="payload" aria-live="polite"></pre></div>
+<p id="hint"></p>
+<template id="trace">{"v2":[{"name":"show-vpn-communities-star","context":"primary","version":"v2","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-communities-meshed","context":"primary","version":"v2","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2","body":{"uid":"partners","details-level":"full"},"issues":[]},{"name":"show-vpn-community-meshed","context":"primary","version":"v2","body":{"uid":"branches","details-level":"full"},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2","body":{"uid":"logistics","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2","body":{"uid":"mke-by-id","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2","body":{"name":"Hybrid ML-KEM 768","details-level":"full"},"issues":[]},{"name":"show-gateways-and-servers","context":"primary","version":"v2","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"show-simple-cluster","context":"primary","version":"v2","body":{"uid":"west","details-level":"full"},"issues":[]},{"name":"show-interoperable-devices","context":"primary","version":"v2","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2","body":{"uid":"hq"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2","body":{"uid":"west-a"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2","body":{"uid":"east"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2","body":{"uid":"depot"},"issues":[]},{"name":"run-script","context":"primary","version":"v2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["hq"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["west-a"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["east"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2","body":{"task-id":"task-hq","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2","body":{"task-id":"task-west-a","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2","body":{"task-id":"task-east","details-level":"full"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2","body":{"uid":"standalone"},"issues":[]},{"name":"run-script","context":"primary","version":"v2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["standalone"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2","body":{"task-id":"task-standalone","details-level":"full"},"issues":[]}],"v2.1":[{"name":"show-vpn-communities-star","context":"primary","version":"v2.1","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-communities-meshed","context":"primary","version":"v2.1","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2.1","body":{"uid":"partners","details-level":"full"},"issues":[]},{"name":"show-vpn-community-meshed","context":"primary","version":"v2.1","body":{"uid":"branches","details-level":"full"},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2.1","body":{"uid":"logistics","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2.1","body":{"uid":"mke-by-id","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2.1","body":{"name":"Hybrid ML-KEM 768","details-level":"full"},"issues":[]},{"name":"show-gateways-and-servers","context":"primary","version":"v2.1","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"show-simple-cluster","context":"primary","version":"v2.1","body":{"uid":"west","details-level":"full"},"issues":[]},{"name":"show-interoperable-devices","context":"primary","version":"v2.1","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.1","body":{"uid":"hq"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.1","body":{"uid":"west-a"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.1","body":{"uid":"east"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.1","body":{"uid":"depot"},"issues":[]},{"name":"run-script","context":"primary","version":"v2.1","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["hq"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2.1","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["west-a"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2.1","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["east"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2.1","body":{"task-id":"task-hq","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2.1","body":{"task-id":"task-west-a","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2.1","body":{"task-id":"task-east","details-level":"full"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.1","body":{"uid":"standalone"},"issues":[]},{"name":"run-script","context":"primary","version":"v2.1","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["standalone"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2.1","body":{"task-id":"task-standalone","details-level":"full"},"issues":[]}],"v2.2":[{"name":"show-vpn-communities-star","context":"primary","version":"v2.2","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-communities-meshed","context":"primary","version":"v2.2","body":{"details-level":"standard","limit":500,"offset":0},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2.2","body":{"uid":"partners","details-level":"full"},"issues":[]},{"name":"show-vpn-community-meshed","context":"primary","version":"v2.2","body":{"uid":"branches","details-level":"full"},"issues":[]},{"name":"show-vpn-community-star","context":"primary","version":"v2.2","body":{"uid":"logistics","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2.2","body":{"uid":"mke-by-id","details-level":"full"},"issues":[]},{"name":"show-multiple-key-exchanges","context":"primary","version":"v2.2","body":{"name":"Hybrid ML-KEM 768","details-level":"full"},"issues":[]},{"name":"show-gateways-and-servers","context":"primary","version":"v2.2","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"show-simple-cluster","context":"primary","version":"v2.2","body":{"uid":"west","details-level":"full"},"issues":[]},{"name":"show-interoperable-devices","context":"primary","version":"v2.2","body":{"details-level":"full","limit":500,"offset":0},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.2","body":{"uid":"hq"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.2","body":{"uid":"west-a"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.2","body":{"uid":"east"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.2","body":{"uid":"depot"},"issues":[]},{"name":"run-script","context":"primary","version":"v2.2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["hq"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2.2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["west-a"],"timeout":30},"issues":[]},{"name":"run-script","context":"primary","version":"v2.2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["east"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2.2","body":{"task-id":"task-hq","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2.2","body":{"task-id":"task-west-a","details-level":"full"},"issues":[]},{"name":"show-task","context":"primary","version":"v2.2","body":{"task-id":"task-east","details-level":"full"},"issues":[]},{"name":"test-sic-status","context":"primary","version":"v2.2","body":{"uid":"standalone"},"issues":[]},{"name":"run-script","context":"primary","version":"v2.2","body":{"script-name":"PQE ML-KEM and JHF","script":"if pqe_kernel=$(fw ctl get int use_mlkem_over_kyber 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_kernel\" | awk '\n    /^[[:space:]]*use_mlkem_over_kyber[[:space:]]*=[[:space:]]*[01][[:space:]]*$/ { value=$0 }\n    END { if (NR == 1 &amp;&amp; value != \"\") print value; else print \"PQE_GET_INVALID\" }'\nelse\n  printf '%s\\n' PQE_GET_FAILED\nfi\nif pqe_info=$(cpinfo -y all 2&gt;&amp;1); then\n  printf '%s\\n' \"$pqe_info\" | awk '\n    /^[[:space:]]*\\[CPshared\\][[:space:]]*$/ { headers++; line=NR+1; next }\n    NR == line {\n      gsub(/^[ \\t]+|[[:space:]]+$/, \"\")\n      if (length($0) &lt; 96 &amp;&amp; /^HOTFIX_R[0-9][0-9](_[0-9][0-9]?)?_JUMBO_HF_MAIN[ \\t]+Take:[ \\t]*[0-9]+$/) packageLine=$0\n    }\n    END {\n      if (!headers) print \"PQE_CPSHARED_MISSING\"\n      else if (headers != 1) print \"PQE_CPSHARED_AMBIGUOUS\"\n      else if (!packageLine) print \"PQE_HOTFIX_UNKNOWN\"\n      else print packageLine\n    }'\nelse\n  printf '%s\\n' PQE_CPINFO_FAILED\nfi","targets":["standalone"],"timeout":30},"issues":[]},{"name":"show-task","context":"primary","version":"v2.2","body":{"task-id":"task-standalone","details-level":"full"},"issues":[]}]}</template></aside><h3>VPN detail and profile lookup</h3>
+<p>Example <code>show-vpn-community-star</code> body, followed by a separate <code>show-multiple-key-exchanges</code> body for a profile referenced by name. To select a profile by UID, replace <code>name</code> with <code>uid</code> and use the profile UID.</p>
+<pre><code class="language-json">{&quot;uid&quot;:&quot;partners&quot;,&quot;details-level&quot;:&quot;full&quot;}
+</code></pre>
+<pre><code class="language-json">{&quot;name&quot;:&quot;Hybrid ML-KEM 768&quot;,&quot;details-level&quot;:&quot;full&quot;}
+</code></pre>
+<p>A representative fragment from a synthetic Phase 1 reply shows why seeing the profile name is insufficient. The standard proposal is enabled, so Q2 reports optional ML-KEM even though the first additional slot contains only ML-KEM.</p>
+<pre><code class="language-json">{
+  &quot;ike-phase-1&quot;: {
+    &quot;use-multiple-key-exchanges&quot;: true,
+    &quot;use-standard-proposal&quot;: true,
+    &quot;multiple-key-exchanges&quot;: {
+      &quot;uid&quot;: &quot;mke&quot;,
+      &quot;name&quot;: &quot;Hybrid ML-KEM 768&quot;,
+      &quot;key-exchange-methods&quot;: [&quot;group-19&quot;],
+      &quot;additional-key-exchange-1-methods&quot;: [&quot;ML-KEM-768&quot;]
+    }
+  }
+}
+</code></pre>
+<h3>Pagination and missing evidence</h3>
+<ul>
+<li>Lists must contain <code>objects</code>, stable nonnegative integer <code>total</code>, unique UIDs, forward progress and a matching <code>to</code> when present. The next offset advances by the actual number returned. A short page of 50 advances by 50.</li>
+<li>Missing details for a selected community produce one Unknown row for each of the five checks. A failed profile lookup can affect proposal results. An unavailable inventory affects gateway coverage independently.</li>
+<li>The inventory covers objects visible to this session. If gateways are missing, check the selected domain and gateway read permissions under <strong>API Collection</strong>. A membership change can alter the Q2 override table while the community proposals and domain inventory stay the same.</li>
+</ul>
+<p>Code · <span class="file">List validation <code>src/check-point-client.js#L134</code></span> · <span class="file">Allowed evidence fields <code>src/workflows/pqe/collect.js#L10</code></span> · <span class="file">Profile lookups <code>src/workflows/pqe/collect.js#L67</code></span></p>
+</section>
+<section id="check-index"><h2 tabindex="-1">Check index</h2>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Question</th>
+<th>Unit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="#q1-community-ike-method">Q1</a></td>
+<td>Does the community require IKEv2 only?</td>
+<td>Community</td>
+</tr>
+<tr>
+<td><a href="#q2-proposal-contents">Q2</a></td>
+<td>Does the proposal offer ML-KEM, and do its fallback paths meet the selected goal?</td>
+<td>Community and phase</td>
+</tr>
+<tr>
+<td><a href="#q4-tunnel-settings">Q4</a></td>
+<td>Do the conventional tunnel settings meet the app baseline?</td>
+<td>Community across both phases</td>
+</tr>
+<tr>
+<td><a href="#q5-phase-2-pfs">Q5</a></td>
+<td>Is Perfect Forward Secrecy enabled in Phase 2?</td>
+<td>Community</td>
+</tr>
+<tr>
+<td><a href="#x1-community-access">X1</a></td>
+<td>Does the community itself change access, encryption or inspection?</td>
+<td>Selected community</td>
+</tr>
+</tbody></table></div>
+<h3>Which settings are assessed</h3>
+<p>PQE uses the selected community’s own settings. Membership lists describe inventory coverage. Their size and topology never change how often a check runs. For example, a mesh with 11 gateways has one IKE method to assess and one set of community proposals.</p>
+<p>If <code>granular-encryptions</code> contains exceptions, PQE reports the count and warns that these entries need separate review. It does not request their profiles or apply them to the community defaults. Review those exceptions in SmartConsole before relying on a community result for an individual tunnel.</p>
+<p>For example, a Custom phase with AES-GCM-128, DH group 15, ML-KEM-1024 in slot 1 and both proposal switches enabled offers ML-KEM with fallback. Q2 flags fallback when the goal requires ML-KEM. Q4 accepts the cipher and flags group 15 under either goal because the local minimum is 19.</p>
+<p><strong>Interpreting a preset</strong> · The <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/latest/APIs/data/v2.2/dynamic/apis.json">v2.2 API schema</a> describes the phase objects as Custom settings. Full Suite-B community replies can also include proposal switches, profiles and a Phase 2 PFS flag. PQE uses those explicit values for Q2 and Q5. Q4 accepts either Suite-B-GCM preset by name, so values left in the Custom cipher and DH fields cannot override the preset. Verify discrepancies in SmartConsole. These results describe the reported configuration and cannot confirm a live exchange.</p>
+<p>For VPN A, VPN B or a missing or unrecognized suite, Q2 and Q4 remain Unknown. Verify <code>encryption-suite</code> in the full community reply. Q1, Q5 and X1 run independently.</p>
+<p>Code · <span class="file">Community fields <code>src/workflows/pqe/quantum.js#L42</code></span> · <span class="file">Community evaluation <code>src/workflows/pqe/quantum.js#L492</code></span></p>
+</section>
+<section id="q1-community-ike-method"><h2 tabindex="-1">Q1 Community IKE method</h2>
+<p>Select the IKE result directly under a community. <strong>VPN Community Requires IKEv2 Only</strong> means the community meets the IKE requirement. Check both Q2 phases separately to see whether ML-KEM is required.</p>
+<p><strong>VPN Community Allows IKEv1 Fallback</strong> means the community prefers IKEv2 but allows IKEv1 for peers that need it. Confirm that all VPN members support IKEv2 before selecting <strong>IKEv2 Only</strong> in SmartConsole. In either result, expand <strong>Technical Details</strong> to see the reported method and any explicit IKEv2 support flag.</p>
+<p><strong>Read the community first.</strong> Look for <code>encryption-method</code> at the root of the full star or mesh reply. It identifies the IKE versions the community permits. A direct <code>supportIkeV2</code> field, when returned at that same level, belongs to this check.</p>
+<p><strong>Decisions</strong> · A confirmed community-level <code>false</code> takes precedence. Otherwise Q1 evaluates the IKE method. A <code>true</code> flag alone cannot establish whether IKEv1 is also allowed.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Community evidence</th>
+<th>Q1 result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>An explicit boolean <code>supportIkeV2: false</code> on the community</td>
+<td>Review the community’s IKEv2 setting.</td>
+</tr>
+<tr>
+<td><code>encryption-method</code> is <code>ikev2 only</code></td>
+<td>Meets goal, including when the API omits the optional flag.</td>
+</tr>
+<tr>
+<td>The method allows IKEv1</td>
+<td>Review the configured method.</td>
+</tr>
+<tr>
+<td>Missing or unrecognized method</td>
+<td>Unknown. Check the full reply and confirm the community’s Encryption settings in SmartConsole.</td>
+</tr>
+</tbody></table></div>
+<p>Q1 reads the IKE method and optional flag only at the top level of the community response. Nested gateway metadata does not affect this check.</p>
+<p><strong>Manual prerequisites</strong> · Confirm Traditional Mode is off. Review release and hotfix support on every participating gateway and cluster member. Get confirmation from the owners of externally managed gateways before changing proposals.</p>
+<p>The <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">Check Point quantum-safe VPN guide</a> documents the R82 minimum and Traditional Mode limitation. Meeting Q1 confirms only the configured community method.</p>
+<p>Code · <span class="file">Community IKE method <code>src/workflows/pqe/quantum.js#L131</code></span></p>
+</section>
+<section id="q2-proposal-contents"><h2 tabindex="-1">Q2 Proposal contents</h2>
+<p>Select either phase directly under the VPN community. The <strong>Key exchange</strong> field, evidence and recommendation describe that phase in a single result. <strong>Community ML-KEM overrides</strong> shows the same gateway setting in both phases. It lists only community gateways and individual cluster members with a verified <code>use_mlkem_over_kyber = 1</code>. Check <strong>Gateway PQE Support Status</strong> to distinguish a verified <code>0</code> from an unknown or skipped reading.</p>
+<p>The <a href="#gateway-diagnostics">gateway override</a> substitutes ML-KEM when a proposal uses Kyber. It cannot activate a disabled proposal or confirm which method a live tunnel negotiated. Q2 scores the saved community settings.</p>
+<p><strong>Reads</strong> · For Custom and both Suite-B-GCM presets, PQE evaluates the community’s <code>ike-phase-1</code> and <code>ike-phase-2</code> objects separately. MKE means multiple key exchanges. ML-KEM is the post-quantum method this app looks for. PFS means Perfect Forward Secrecy. The profile includes a base Diffie–Hellman (DH) choice and up to seven lists of additional choices.</p>
+<ol>
+<li>Check PFS before evaluating Phase 2. With <code>ike-p2-use-pfs: false</code>, the Phase 2 Q2 result is N/A. Review disabled PFS in Q5. Missing or malformed PFS leaves the Phase 2 Q2 result Unknown.</li>
+<li>For an active phase, <code>use-multiple-key-exchanges: false</code> raises a finding even if a saved profile lists ML-KEM. If <code>use-standard-proposal</code> is <code>true</code>, Q2 shows <strong>Standard only</strong>. Otherwise the exchange label stays <strong>Unknown</strong>. A missing or malformed MKE flag leaves Q2 Unknown. With MKE on, PQE needs a boolean standard flag and an embedded or resolved profile to score the proposal. See the <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">API parameters for advanced configuration in Check Point’s guide</a>.</li>
+<li>The evaluator normalizes case, spaces, underscores and hyphens. It recognizes DH groups 1, 2, 5, 14–21 and 24, ML-KEM or Kyber with sizes 512, 768 or 1024, and <code>none</code> in additional slots. Missing or malformed base groups, no visible extra choices, unsupported methods or an impossible combination give Unknown.</li>
+<li>It looks for a feasible selection of distinct methods across mandatory slots. A slot containing <code>none</code> may be skipped. It repeats the test excluding ML-KEM. This models proposal choices using <a target="_blank" rel="noreferrer" href="https://www.rfc-editor.org/rfc/rfc9370.html#section-2.2.1">RFC 9370</a>. It does not simulate the remote peer.</li>
+<li>PQE evaluates each method as configured. A gateway flag of 1 can affect a running gateway’s choice, but a Kyber entry stays Kyber in the community report.</li>
+<li>If ML-KEM appears, a standard proposal or a feasible choice without ML-KEM makes it <strong>optional</strong>. Otherwise it is <strong>required by this proposal</strong>. Q2 then checks the IKE method, compatibility and selected goal.</li>
+</ol>
+<p><strong>Quantum Safe Key Exchange Disabled</strong> means only the standard proposal is enabled for that phase. If the community reply identifies a saved ML-KEM or legacy Kyber method, the evidence names it. Expand <strong>Technical Details</strong> to see the proposal switches and the numbered slots containing those methods. A profile name, comment or UID alone cannot confirm which methods are saved. PQE skips lookups for disabled profiles.</p>
+<p><strong>Phase 2 Key Exchange Depends on Phase 1</strong> means PFS is off. VPN traffic stays encrypted, but Phase 2 relies on key material from Phase 1. The exchange result is <strong>N/A</strong>. Expand <strong>Technical Details</strong> to check the PFS flag and reported proposal settings.</p>
+<p><strong>If MKE is disabled</strong> · Verify compatibility, then open <strong>VPN Communities</strong> in SmartConsole. Select the affected community, open <strong>Encryption</strong> and enable <strong>Quantum Safe Key Exchange</strong>. Run the assessment again. Check <strong>API Collection → Community IKE settings</strong> for multiple key exchanges <strong>On</strong> and verify <code>use-multiple-key-exchanges: true</code> in the affected phase’s full reply. Check Q5 as well if Phase 2 PFS was off. PQE only recommends these steps.</p>
+<p><strong>Review</strong> · Check the binding of each phase to its actual profile. A base group 19 plus one additional choice of ML-KEM-768 with standard disabled requires ML-KEM in this model. Add <code>none</code> to that slot and ML-KEM becomes optional. A different IKE path or an incompatible peer can still invalidate the rollout. Check the community IKE method in Q1 before considering enforcement.</p>
+<h3>Exchange labels and fallback</h3>
+<p>The goal affects only the Q2 score. <strong>Key exchange by community</strong> shows the configured path for each phase independently of that goal.</p>
+<p>When a phase requires ML-KEM, <strong>Evidence</strong> names the configured methods and explains why the exchange stops if the gateways cannot agree. When a phase also offers a standard proposal, <strong>Evidence</strong> explains how a peer can choose that option. Expand <strong>Technical Details</strong> in either result to see the profile, DH group, exchange slots and proposal settings. Search still finds these values while the section is closed. The full print report shows them expanded. JSON and VPN checks CSV keep them in <code>technicalDetails</code>.</p>
+<p>When the standard proposal is enabled, the two <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">Management API examples</a> under <strong>Recommendation</strong> use sample names for a mesh and a star. Each example affects both phases of a custom encryption suite. Confirm compatibility, both phases’ Quantum Safe Key Exchange settings and Phase 2 PFS first. The app never runs these commands.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Key exchange</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ML-KEM required</td>
+<td>IKEv2 only and no feasible configured path without ML-KEM.</td>
+</tr>
+<tr>
+<td>PQC required</td>
+<td>IKEv2 only and no classical path. An exchange may still use Kyber.</td>
+</tr>
+<tr>
+<td>Standard fallback allowed</td>
+<td>An enabled standard proposal, feasible classical choice or alternate IKEv1 path allows a conventional exchange.</td>
+</tr>
+<tr>
+<td>Standard only</td>
+<td>No post-quantum method is offered by the recognized configuration.</td>
+</tr>
+<tr>
+<td>Unknown</td>
+<td>The evidence is insufficient to classify the path.</td>
+</tr>
+<tr>
+<td>N/A</td>
+<td>PFS is off, so there is no independent Phase 2 exchange.</td>
+</tr>
+</tbody></table></div>
+<p><strong>How the goal affects the review</strong></p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>First matching condition for a phase with sufficient proposal evidence</th>
+<th>Q2 result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MKE off and the standard proposal enabled</td>
+<td><strong>Standard only</strong>. Medium finding for migration, high finding when ML-KEM is required.</td>
+</tr>
+<tr>
+<td>MKE off and the standard proposal flag false, missing or malformed</td>
+<td>Medium finding for disabled MKE. The exchange label stays Unknown.</td>
+</tr>
+<tr>
+<td>The community offers ML-KEM but reports <code>supportIkeV2: false</code> directly on the community</td>
+<td>High finding. The exchange label stays Unknown until the conflict is resolved.</td>
+</tr>
+<tr>
+<td>Required mode, ML-KEM is optional, missing or legacy only, or a recognized method permits IKEv1</td>
+<td>High finding</td>
+</tr>
+<tr>
+<td>The profile includes legacy Kyber and standard fallback is disabled</td>
+<td>High compatibility finding</td>
+</tr>
+<tr>
+<td>Migration mode, no ML-KEM and no separate compatibility concern</td>
+<td>Medium finding for a missing post-quantum proposal or a legacy Kyber profile.</td>
+</tr>
+<tr>
+<td>ML-KEM present but IKE method unknown</td>
+<td>Unknown</td>
+</tr>
+<tr>
+<td>Migration mode, ML-KEM present but IKEv1 permitted</td>
+<td>Medium finding. Review the community IKE method in Q1.</td>
+</tr>
+<tr>
+<td>Remaining IKEv2-only cases</td>
+<td>Meets goal. Migration accepts optional or mandatory ML-KEM. Required mode needs mandatory ML-KEM.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Review</strong> · Configured proposals cannot establish interoperability, installed hotfixes or successful rekeys. Check both ends and a tested fallback plan before removing standard proposals. <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">Check Point’s guidance</a> describes the connectivity risk.</p>
+<p>Code · <span class="file">Distinct selection <code>src/workflows/pqe/quantum.js#L172</code></span> · <span class="file">Proposal interpretation <code>src/workflows/pqe/quantum.js#L220</code></span> · <span class="file">Exchange labels <code>src/workflows/pqe/quantum.js#L287</code></span> · <span class="file">Goal and fallback scoring <code>src/workflows/pqe/quantum.js#L322</code></span></p>
+</section>
+<section id="q4-tunnel-settings"><h2 tabindex="-1">Q4 Tunnel settings</h2>
+<p>Select the tunnel result directly under its community. A passing result reads <strong>Tunnel cryptography meets baseline</strong>. <strong>Tunnel Cryptography Requires Improvement</strong> identifies which custom ciphers or active DH groups fall below the app’s baseline. Expand <strong>Technical Details</strong> for each phase’s algorithms, active DH groups and the Phase 2 PFS setting. <strong>Supported PQE Ciphers</strong> lists the two presets and the custom options. In saved JSON, <code>criteria.Q4</code> identifies this baseline as <code>aes-gcm-dh19-v1</code>.</p>
+<p><strong>Preset suites</strong> · Q4 accepts either <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82/SmartConsole_OLH/EN/CP_R82_SmartConsole_OLH.pdf#page=230">Suite-B preset in SmartConsole</a> by name. VPN A, VPN B and missing or unrecognized suite names leave Q4 Unknown.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Encryption</th>
+<th>Integrity</th>
+<th>EC DH group</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Suite-B-GCM-128</td>
+<td>AES-GCM-128</td>
+<td>SHA-256</td>
+<td>19</td>
+</tr>
+<tr>
+<td>Suite-B-GCM-256</td>
+<td>AES-GCM-256</td>
+<td>SHA-384</td>
+<td>20</td>
+</tr>
+</tbody></table></div>
+<p><strong>Custom ciphers</strong> · Q4 reads <code>encryption-algorithm</code> in both phases, even when PFS is off. Each phase can use <strong>AES-GCM-128</strong> or <strong>AES-GCM-256</strong>, and the phases can use different sizes. A different cipher, including plain AES-128 or AES-256, is a finding. A missing cipher leaves that phase unverified. For GCM, Q4 treats the separate <code>data-integrity</code> field as informational even when the API returns a hash. PQE also reports positive integer <code>ike-p1-rekey-time</code> and <code>ike-p2-rekey-time</code> values without affecting the score.</p>
+<p><strong>Custom DH groups</strong> · Q4 flags active groups below <strong>19</strong>, even alongside ML-KEM-1024. <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/IPsec-and-IKE.htm">Check Point’s R82.20 site-to-site VPN guide</a> lists groups 19 (256-bit ECP), 20 (384-bit ECP) and 21 (521-bit ECP) for both phases. Group 24 also passes the app’s numeric threshold. If it appears in the API reply, confirm that both gateways support it. Missing or unrecognized groups remain unverified.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Where to look</th>
+<th>What Q4 checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Phase 1 standard proposal</td>
+<td><code>ike-phase-1.diffie-hellman-group</code></td>
+</tr>
+<tr>
+<td>Phase 2 standard proposal</td>
+<td><code>ike-phase-2.ike-p2-pfs-dh-grp</code> when <code>ike-p2-use-pfs</code> is <code>true</code></td>
+</tr>
+<tr>
+<td>Active multiple key exchange profiles</td>
+<td>Each DH group in <code>key-exchange-methods</code> and in <code>additional-key-exchange-N-methods</code> for slots 1–7. Empty slots are unused. Phase 2 groups apply only with PFS enabled.</td>
+</tr>
+</tbody></table></div>
+<p>For example, AES-GCM-128 with group 19 in Phase 1 and AES-GCM-256 with group 20 in Phase 2 meet Q4 if all other active DH choices also meet the minimum. Adding a group 18 alternative to either active proposal raises a finding. Q5 checks PFS separately.</p>
+<p>A known gap gives a medium finding. With no known gap, missing evidence leaves Q4 Unknown. Otherwise Q4 meets the local baseline. Review <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm">Check Point’s VPN encryption guidance</a> separately for platform support. Passing Q4 establishes neither PFS nor live ML-KEM negotiation.</p>
+<p>Code · <span class="file">Tunnel checks <code>src/workflows/pqe/quantum.js#L374</code></span></p>
+</section>
+<section id="q5-phase-2-pfs"><h2 tabindex="-1">Q5 Phase 2 PFS</h2>
+<p>Perfect Forward Secrecy (PFS) gives the gateways a fresh key exchange when they renew the tunnel’s encryption keys. This helps protect earlier traffic if a key is compromised later. With PFS disabled, traffic stays encrypted, but Phase 2 keys depend on the Phase 1 exchange. Review Q2 separately to see whether the community requires post-quantum protection.</p>
+<p><strong>Read the flag directly.</strong> For every suite, PQE checks <code>ike-phase-2.ike-p2-use-pfs</code> once in the full star or mesh community reply. This uses the same response as Q4 and adds no API calls.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Value in the community reply</th>
+<th>Q5 result</th>
+<th>Manual review</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>true</code></td>
+<td>Meets goal</td>
+<td>Keep PFS enabled. Check whether Phase 2 also requires Quantum Safe Key Exchange.</td>
+</tr>
+<tr>
+<td><code>false</code></td>
+<td>Review · Medium</td>
+<td>Confirm that all VPN members support the selected Diffie-Hellman group before enabling PFS.</td>
+</tr>
+<tr>
+<td>Missing, null or any nonboolean value</td>
+<td>Unknown</td>
+<td>Check Phase 2 in SmartConsole. Strings such as <code>&quot;true&quot;</code> and numbers such as <code>1</code> cannot verify PFS.</td>
+</tr>
+</tbody></table></div>
+<p>Expand <strong>Technical Details</strong> to see the reported boolean for either result. The full print report shows this value automatically.</p>
+<p>An accepted Suite-B or Custom suite can pass Q4 and still have a Q5 finding. For presets, confirm the effective setting in SmartConsole because management may return inactive phase fields. Open the VPN community, go to <strong>Encryption → Phase 2</strong> and look for <strong>Use Perfect Forward Secrecy</strong>. See <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/IPsec-and-IKE.htm">Check Point’s IPsec and IKE guide</a>.</p>
+<p>Code · <span class="file">PFS check <code>src/workflows/pqe/quantum.js#L439</code></span></p>
+</section>
+<section id="x1-community-access"><h2 tabindex="-1">X1 Community access</h2>
+<p><strong>Why This Matters</strong> · Post-quantum encryption protects the key exchange. Access Control determines which systems and services can communicate through the tunnel. X1 reviews the VPN community’s access settings separately from PQE. It never reads firewall rules or verifies which connections actually succeed.</p>
+<p><strong>VPN Community Requires Explicit Access Control Rules</strong> means <strong>Accept all encrypted traffic</strong> is off, both Wire Mode options are off and no services are excluded from encryption. Keep these settings and use <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Getting-Started.htm">explicit rules</a> to permit only the sources, destinations and services each site needs.</p>
+<p><strong>VPN Community Allows Implied Access</strong> means an <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Advanced-VPN-Settings.htm">implied rule</a> accepts all encrypted VPN traffic within its scope, regardless of service. The scope covers all mesh members. In a star, it covers <strong>satellite gateways only</strong> or <strong>both center and satellite gateways</strong>, depending on the selected option. If the scope is unavailable, verify it in SmartConsole. Confirm that explicit rules cover required connections before clearing <strong>Accept all encrypted traffic</strong>.</p>
+<p>Keep <a target="_blank" rel="noreferrer" href="https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Wire-Mode.htm">Wire Mode</a> off so traffic between trusted interfaces remains subject to stateful firewall inspection. X1 checks the community options for uninspected traffic and routing. It does not verify trusted interfaces. Review any services excluded from VPN encryption. The report lists up to eight service names and counts any additional exclusions.</p>
+<p><strong>Scoring</strong> · Implied access or either enabled Wire Mode option raises a high finding. Service exclusions alone raise a medium finding. Missing fields leave the result Unknown unless another setting already warrants a finding. API v2 lacks these fields and triggers a coverage warning.</p>
+<p>Expand <strong>Technical Details</strong> to inspect <code>encrypted-traffic.enabled</code>, the star community’s <code>encrypted-traffic.community-members</code> scope when applicable, <code>excluded-services</code> and both <code>wire-mode</code> flags, <code>allow-uninspected-encrypted-traffic</code> and <code>allow-uninspected-encrypted-routing</code>.</p>
+<p>Code · <span class="file">Community assessment <code>src/workflows/pqe/quantum.js</code></span></p>
+</section>
+<section id="reading-a-report"><h2 tabindex="-1">Reading a report</h2>
+<h3>Did a command fail?</h3>
+<p>Open <strong>API Collection</strong> from the results summary or the sidebar. The top line shows the number of API requests, distinct commands and failed requests. The app keeps request failures, validation issues and missing VPN evidence separate.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Look here</th>
+<th>How to interpret it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>API requests</strong></td>
+<td>Discovery includes <code>show-api-versions</code> and every page of both community lists at sign-in. Assessment includes each request in the latest run, including each inventory page, SIC test, script and task poll. Login and logout are excluded.</td>
+</tr>
+<tr>
+<td><strong>Request and validation issues</strong></td>
+<td>Find the stage, command, target or page offset, HTTP status when available and recognized code or local error category. Read the reason and suggested next step. Local validation can flag an issue even when the failed request count is zero.</td>
+</tr>
+<tr>
+<td><strong>Why checks are unknown</strong></td>
+<td>Find the affected community, checks and result count for each evidence gap. A single missing field can affect several decisions.</td>
+</tr>
+<tr>
+<td><strong>Community evidence</strong></td>
+<td>Compare the detail command, returned membership counts, default suite, phase fields and override count against SmartConsole. A list count of zero means an empty list. A missing list means no usable list was available. Phase fields can be present, empty, missing or invalid.</td>
+</tr>
+<tr>
+<td><strong>Community IKE settings</strong></td>
+<td>Compare the IKE method, <code>use-multiple-key-exchanges</code>, <code>use-standard-proposal</code> and Phase 2 PFS for each community. Verify any exceptions separately in SmartConsole.</td>
+</tr>
+</tbody></table></div>
+<p>An HTTP 403 suggests checking role and object permissions. An <code>identity_mismatch</code> means PQE could not verify the returned object. A <code>sic_unconfirmed</code> issue means the gateway check skipped the script. A <code>target_mismatch</code> means the task identified a different gateway, so PQE discarded the reading. The issue list uses local explanations and recognized codes to keep raw response text out of reports.</p>
+<p><strong>Counting reruns</strong> · Each report includes the same discovery requests for that session plus the latest assessment. Add discovery only once when totaling several runs. In the full JSON, <code>debug.requests</code> counts actual requests and <code>debug.issues</code> records actionable issues. The older <code>reads</code> field counts logical assessment operations, with each paginated list counted once. Earlier reports without request counters cannot establish exact HTTP totals. The offline sample sends zero requests.</p>
+<h3>Why Suite-B can pass while Phase 1 uses a standard exchange</h3>
+<p>Suppose a Suite-B-GCM-256 community returns this excerpt. The same logic applies to Suite-B-GCM-128.</p>
+<pre><code class="language-json">{
+  &quot;encryption-suite&quot;: &quot;suite-b-gcm-256&quot;,
+  &quot;ike-phase-1&quot;: {
+    &quot;use-standard-proposal&quot;: true,
+    &quot;use-multiple-key-exchanges&quot;: false,
+    &quot;multiple-key-exchanges&quot;: {
+      &quot;key-exchange-methods&quot;: [&quot;group-15&quot;],
+      &quot;additional-key-exchange-1-methods&quot;: [&quot;ml-kem-1024&quot;]
+    }
+  },
+  &quot;ike-phase-2&quot;: { &quot;ike-p2-use-pfs&quot;: false, &quot;use-standard-proposal&quot;: true, &quot;use-multiple-key-exchanges&quot;: false }
+}
+</code></pre>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Q2 · Phase 1</td>
+<td><strong>Quantum Safe Key Exchange Disabled</strong>. Phase 1 does not use the saved ML-KEM-1024 method. <strong>Key exchange</strong> shows <strong>Standard only</strong>. This is a medium finding for migration and a high finding when ML-KEM is required.</td>
+</tr>
+<tr>
+<td>Q2 · Phase 2</td>
+<td><strong>Phase 2 Key Exchange Depends on Phase 1</strong>. PFS is off, so the separate exchange check is <strong>N/A</strong>.</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td><strong>Meets goal</strong>. The Suite-B-GCM-256 preset meets the local cipher and DH baseline.</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td><strong>Review</strong>. The community explicitly disables PFS.</td>
+</tr>
+</tbody></table></div>
+<p>Q1 and X1 use the community’s method and access fields separately, for <strong>six results</strong> in total. Follow the <a href="#q2-proposal-contents">Q2 SmartConsole steps</a> to enable <strong>Quantum Safe Key Exchange</strong> and verify the flag on rerun. Check <a href="#q5-phase-2-pfs">Q5</a> for Phase 2 PFS. A gateway diagnostic failure stays in the gateway report and API Collection.</p>
+<h3>Evidence and comparisons</h3>
+<ul>
+<li><strong>Print summary / Save as PDF</strong> includes gateway status, API Collection and community outcomes. <strong>Print all community details</strong> includes each result’s evidence and recommendation and expands <strong>Technical Details</strong> automatically. You can search these details in the app even when the section is closed.</li>
+<li><strong>Save redacted debug JSON</strong> in <strong>Export reports</strong> or <strong>API Collection</strong> writes a separate <code>checkpoint-pqe-debug/1</code> file. It retains the API version, diagnostic mode, request counts, issues, community field summaries and grouped Unknown causes. Object names become aliases. It omits server and domain identifiers, gateway IP addresses, real UIDs, credentials, request bodies and raw replies. Review the settings and counts before sharing.</li>
+<li><strong>Save JSON</strong> preserves the complete assessment, including community and result IDs for comparison. <strong>Save gateway CSV</strong> includes domain inventory, external management status, external IP addresses and available diagnostics, even with no VPN checks. <strong>Save VPN checks CSV</strong> includes every VPN finding regardless of the current filter. It identifies the community by name and includes the evidence and recommendation. Both the full JSON and VPN checks CSV retain <code>technicalDetails</code> where available.</li>
+<li>Export before changing scope, reloading or logging out. Full exports may contain sensitive hostnames, IP addresses, community names and UIDs.</li>
+<li><strong>Compare assessments</strong> accepts an earlier <code>checkpoint-pqe/2</code> JSON file with <code>scope.gatewayScope</code> set to <code>domain</code>, <code>scope.vpnScope</code> set to <code>community</code>, and the same source, management label, domain, API version, community UIDs, goal, gateway diagnostics and version check settings. Save a new baseline if either scope field is missing. The optional company label is for display.</li>
+<li>The gateway comparison counts new, changed and missing gateways separately from VPN results. It checks names, types, versions and member diagnostics. A cluster counts once even if several members change. Missing gateways remain unverified.</li>
+<li>Result IDs use the community, check and phase. A missing result stays unverified. A change from Review to Meets goal counts as a confirmed improvement only when the current report has no coverage warnings. For reports saved before Q2 included fallback, the comparison ignores the retired fallback rows and marks matching Q2 results <strong>Criteria changed</strong>. These results cannot count as confirmed improvements. If the earlier report lacks <code>criteria.Q4</code> or uses a different baseline version, the comparison marks matching Q4 results <strong>Criteria changed</strong> and excludes them from confirmed improvements. Other checks compare as usual.</li>
+<li>Live negotiation stays <strong>Unverified</strong>. PQE cannot confirm the installed revision, peer acceptance, active tunnel state or effective traffic. It does not assess Remote Access VPNs.</li>
+</ul>
+<p>Code · <span class="file">Issue classification <code>src/workflows/pqe/debug.js</code></span> · <span class="file">Report construction <code>src/workflows/pqe/report.js</code></span> · <span class="file">Evidence summaries and redaction <code>public/insights.js</code></span> · <span class="file">Browser comparisons and exports <code>public/report-ui.js</code></span></p>
+</section>
+<section id="offline-verification"><h2 tabindex="-1">Offline verification</h2>
+<p>With Node.js 20 or later, run these commands in the project root. All use synthetic data.</p>
+<pre><code class="language-sh">npm run audit:commands
+node scripts/audit-pqe-commands.mjs --json
+npm run check
+</code></pre>
+<p>The <span class="file">audit <code>scripts/audit-pqe-commands.mjs</code></span> runs the actual server handlers, session manager, pager and collector against simulated MDS responses. It includes a gateway outside every VPN, a cluster, a partner device, stars, a mesh and separate UID and name profile references. With diagnostics enabled, the fixture uses ten versioned configuration requests including the two community lists, both domain inventories and one cluster lookup, five SIC tests, four combined script submissions and four task polls. Each submission reads both the override and the installed version. The simulated Depot-Edge reply reports no SIC communication and prevents a fifth script.</p>
+<p><strong>Configuration only</strong> · The same fixture needs nine requests across seven distinct commands. Enabling diagnostics adds one cluster lookup and the SIC, script and task requests. The table below covers the diagnostic run. The audit excludes login, logout and unversioned <code>show-api-versions</code>. Including the version request brings the diagnostic total to 24 and the configuration-only total to ten in <strong>API Collection</strong>.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>API</th>
+<th align="right">Distinct commands</th>
+<th align="right">Simulated requests</th>
+<th align="right">Top-level field discrepancies</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v2</td>
+<td align="right">11</td>
+<td align="right">23</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>v2.1</td>
+<td align="right">11</td>
+<td align="right">23</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>v2.2</td>
+<td align="right">11</td>
+<td align="right">23</td>
+<td align="right">0</td>
+</tr>
+</tbody></table></div>
+<p>The audit checks required keys, alternatives and allowed request keys against the bundled API catalogs. Live permissions, response structure, nested values and server behavior still need verification. The v2 coverage warning is expected.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Where to look</th>
+<th>Offline regression</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Session or discovery failure</td>
+<td><span class="file">Session and version selection <code>src/server.js</code></span></td>
+<td><span class="file">Server tests <code>test/server.test.js</code></span></td>
+</tr>
+<tr>
+<td>Unsupported request fields</td>
+<td><span class="file">Simulated requests <code>scripts/audit-pqe-commands.mjs</code></span></td>
+<td><span class="file">Command tests <code>test/command-audit.test.js</code></span></td>
+</tr>
+<tr>
+<td>A missing profile or member</td>
+<td><span class="file">VPN collector <code>src/workflows/pqe/collect.js</code></span></td>
+<td><span class="file">Collection tests <code>test/collect.test.js</code></span></td>
+</tr>
+<tr>
+<td>Unexpected IKE method or proposal result</td>
+<td><span class="file">VPN evaluator <code>src/workflows/pqe/quantum.js</code></span></td>
+<td><span class="file">VPN fixtures <code>test/quantum.test.js</code></span></td>
+</tr>
+<tr>
+<td>Unverified gateway value</td>
+<td><span class="file">SIC gate and parser <code>src/workflows/pqe/gateway.js</code></span></td>
+<td><span class="file">Output tests <code>test/gateway.test.js</code></span> and <span class="file">framework polling <code>test/framework.test.js</code></span></td>
+</tr>
+<tr>
+<td>Export or comparison differs</td>
+<td><span class="file">Report fields <code>src/workflows/pqe/report.js</code></span></td>
+<td><span class="file">Report tests <code>test/report.test.js</code></span></td>
+</tr>
+</tbody></table></div>
+</section>
+<section id="review-workbook"><h2 tabindex="-1">Review workbook</h2>
+<p>Start with <strong>Save redacted debug JSON</strong> and one community on a known revision. A sanitized example helps separate a request problem from a response mapping or scoring problem. If a supported API read would fill the gap, include its documented name, selector, API version and exact reply field. The <span class="file">implementation map <code>API-MAP.md</code></span> identifies the collector, evaluation and reporting files.</p>
+<div class="table" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Review pass</th>
+<th>Minimum evidence</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Request</td>
+<td>API version, context, command, sanitized body and response status</td>
+<td>Does management accept this selector and details level?</td>
+</tr>
+<tr>
+<td>Community settings</td>
+<td>Star or mesh type, <code>encryption-method</code>, <code>encryption-suite</code>, membership and exception counts</td>
+<td>Do the community defaults match SmartConsole? Is the optional IKEv2 flag at the root of the community response?</td>
+</tr>
+<tr>
+<td>Custom tunnel settings</td>
+<td>Each phase’s <code>encryption-algorithm</code>, standard DH group and active MKE choices</td>
+<td>Does each phase use AES-GCM-128 or AES-GCM-256? Does any active DH choice fall below group 19?</td>
+</tr>
+<tr>
+<td>Phase 2 PFS</td>
+<td><code>ike-phase-2.ike-p2-use-pfs</code> with the original JSON type</td>
+<td>Does the returned boolean agree with the community’s effective Phase 2 setting in SmartConsole?</td>
+</tr>
+<tr>
+<td>Member release</td>
+<td>Configured version, detected release and take, diagnostic mode and validation code</td>
+<td>Does the member have a single CPshared package entry? Does the installed release agree with management? Use a fictional package example and omit the full listing.</td>
+</tr>
+<tr>
+<td>Proposal</td>
+<td>Both phase objects and the referenced methods</td>
+<td>Does the community use the intended profile? Can a standard exchange or <code>none</code> avoid ML-KEM?</td>
+</tr>
+<tr>
+<td>Evaluation</td>
+<td>Check ID, current result, expected result and reason</td>
+<td>Which mapping, threshold or message needs a regression test? Check both goals and missing evidence.</td>
+</tr>
+</tbody></table></div>
+<h3>Copy this discrepancy record</h3>
+<pre><code class="language-text">Check and result title
+API version / management type / context
+Command and sanitized request body
+Relevant reply fragment or HTTP status and sanitized error code
+Proposed read, selector and response field path if a field is missing
+Expected SmartConsole value for the same revision
+Current PQE result
+Expected result and reason
+Smallest fixture that would catch this again
+</code></pre>
+<p>Use consistent fictional IDs across linked objects. Keep field names, data types, nesting and the distinction between missing, null, false and empty lists. Remove credentials, API keys, session headers and IDs, shared secrets, private keys, certificates, private network details, real object identifiers and customer names. A field-level example is enough. Avoid pasting raw response bodies, full logs or full exports.</p>
+</section>
+      <div id="footer"><a id="prev">Previous</a><a id="next">Next</a></div>
+    </main>
+  </div>
+</body>
+</html>

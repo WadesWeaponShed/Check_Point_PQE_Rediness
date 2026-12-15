@@ -1,0 +1,21 @@
+{
+  "name": "check-point-pqe",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Read-only post-quantum readiness review for Check Point site-to-site VPNs",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js && node --check public/app.js && node --check public/report-ui.js && node --check public/workbench.js && node --check public/groups.js && node --check public/digest.js && node --check scripts/build-digest.mjs && node --test",
+    "test": "node --test",
+    "audit:commands": "node scripts/audit-pqe-commands.mjs",
+    "catalog:update": "node scripts/generate-command-catalog.mjs",
+    "guide:build": "node scripts/build-digest.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "marked": "17.0.5"
+  }
+}
