@@ -1,6 +1,6 @@
 // A4 landscape. The design uses top-left coordinates on the same 1122 x 793
 // grid as the report proof. Convert to PDF points only in the drawing layer.
-import {PDFDocument, StandardFonts, PDFName, PDFHexString, rgb} from "./vendor/pdf-lib.js";
+import {PDFDocument, StandardFonts, PDFName, PDFHexString, PDFString, rgb} from "./vendor/pdf-lib.js";
 
 const W=1122, H=793, pt=0.75;
 export const left=56, width=1010, bottom=712;
@@ -149,6 +149,16 @@ class Layout {
     return y+height;
   }
 
+  code(x,y,w,lines) {
+    const height=lines.length*18+18;
+    this.rect(x,y,w,height,"tint");
+    this.mono??=this.doc.embedStandardFont(StandardFonts.Courier);
+    lines.forEach((line,i)=>this.page.drawText(line,{
+      x:(x+14)*pt,y:(H-y-22-18*i)*pt,size:14*pt,font:this.mono,color:colors.ink
+    }));
+    return y+height;
+  }
+
   // Measure a complete table row before choosing a page. Long device names
   // can wrap within a cell. The clickable region includes its padding.
   row(widths,cells,{header=false,size=header?12:15,min=header?36:46,pad=11,max=5,shade=false}={}) {
@@ -178,7 +188,8 @@ class Layout {
           top+=item.fontSize*1.31;
         }
         for(const s of item.sub) {
-          this.text(offset,top+3,s,13,!!item.to,item.to?"blue":"muted");
+          const size=this.text(offset,top+3,s,13,!!item.to,item.to?"blue":"muted");
+          if(item.arrow) this.arrow(offset+size+7,top+10);
           top+=17;
         }
         if(item.to) this.link(item.to,x,y,widths[i],height);
@@ -210,8 +221,9 @@ class Layout {
     const dest=key=>[this.targets.get(key).page.ref,"Fit"];
     for(const {page,key,x,y,w,h} of this.links) {
       const rect=[x*pt,(H-y-h)*pt,(x+w)*pt,(H-y)*pt];
+      const target=key.url?{A:{S:"URI",URI:PDFString.of(key.url)}}:{Dest:dest(key)};
       page.node.addAnnot(context.register(context.obj({Type:"Annot",Subtype:"Link",Rect:rect,
-        Border:[0,0,0],Dest:dest(key)})));
+        Border:[0,0,0],...target})));
     }
     const root=context.nextRef(), refs=chapters.map(()=>context.nextRef());
     chapters.forEach(({key,title},i)=>{

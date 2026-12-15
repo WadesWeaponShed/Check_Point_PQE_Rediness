@@ -308,7 +308,13 @@ The [gateway override](#gateway-diagnostics) substitutes ML-KEM when a proposal 
 
 When a phase requires ML-KEM, **Evidence** names the configured methods and explains why the exchange stops if the gateways cannot agree. When a phase also offers a standard proposal, **Evidence** explains how a peer can choose that option. Expand **Technical Details** in either result to see the profile, exchange slots and proposal settings. Search still finds these values while the section is closed. The full JSON report keeps them in `technicalDetails`.
 
-When the standard proposal is enabled, the two [Management API examples](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm) under **Recommendation** use sample names for a mesh and a star. Each example affects both phases of a custom encryption suite. Confirm compatibility, both phases’ Quantum Safe Key Exchange settings and Phase 2 PFS first. The app never runs these commands.
+When the standard proposal is enabled, the two [Management API examples](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm) under **Recommendation** in the app use sample names for a mesh and a star. Each example affects both phases of a custom encryption suite. Confirm compatibility, both phases’ Quantum Safe Key Exchange settings and Phase 2 PFS first. The app never runs these commands.
+
+In the PDF, **Coordinate with partner** asks you to confirm compatibility with an external administrator. This can apply even when fallback is off. **Disable standard fallback** identifies the specific phases to review. Follow the link in the **Recommended Action Plan** or the **Table of Contents** to **How to Disable Standard Fallback**.
+
+The PDF includes the guide only for eligible phases in a star or meshed community with a custom suite and IKEv2 only. Each listed phase must offer ML-KEM with both `use-multiple-key-exchanges` and `use-standard-proposal` set to `true`. Phase 2 also requires PFS. The manual examples use sample names and include only the affected phases. If fallback comes from another path, review the IKE method and exchange profile.
+
+Confirm that all members support the same ML-KEM method. After an administrator makes the change and installs policy, rerun the assessment and check for **ML-KEM required** in each affected phase. Test tunnel establishment and key renewal separately to confirm the negotiated method.
 
 | Key exchange | Meaning |
 | --- | --- |

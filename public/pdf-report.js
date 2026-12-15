@@ -8,6 +8,8 @@ const pages={
   cover:"VPN Readiness Report",contents:"Table of Contents",summary:"Executive Summary",
   gateways:"Managed Gateway Information",matrix:"VPN Community Overview",plan:"Recommended Action Plan"
 };
+const guideTitle="How to Disable Standard Fallback";
+const vpnGuide={url:"https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm"};
 const dot=(text,color="muted")=>({text,color,dot:true,bold:true});
 const isSupported=g=>g.pqeSupport==="ML-KEM supported";
 const needsUpgrade=g=>!!g.recommendation||g.pqeSupport==="No native VPN PQC";
@@ -331,7 +333,7 @@ function community(d,c,m) {
     cursor+=34;
     const problems=c.read?c.checks.filter(f=>f.status==="finding"||f.status==="unknown"):[];
     const tips=unique([c.priority,...problems.map(f=>f.action),
-      c.exchange==="optional"?"Test all members before disabling standard fallback.":"",
+      c.fallbackPhases.length?"Test all members before disabling standard fallback.":"",
       c.exchange==="required"?"Keep standard fallback disabled. Verify that the tunnel establishes and renews with ML-KEM.":""]);
     for(const tip of tips) {
       const n=d.wrap(tip,w,14.5).length;
@@ -342,6 +344,7 @@ function community(d,c,m) {
   if(cursor<=bottom-10) {
     const gateway=c.members.find(needsUpgrade)||c.members.find(g=>sic(g)==="Failed");
     if(gateway) d.go(x,cursor,"View gateway evidence",gateway.destination,14);
+    else if(c.guide) d.go(x,cursor,"How to disable standard fallback",c.guide,14);
     else d.go(x,cursor,"View the action plan","plan",14);
   }
   d.line(687,top,687,Math.min(bottom,Math.max(cursor+12,y+45)));
@@ -379,11 +382,24 @@ function recommendations(m) {
       add("Review VPN settings",c.key,c.name,issues.length===1?issues[0].action:"Review "+label+". Follow the community recommendations.",
         "Repeat the checks and confirm the tunnel can establish and renew.");
     }
-    if(c.external.length || c.exchange==="optional") add(c.external.length?"Coordinate with partner":"Review fallback",c.key,c.name,
-      c.external.length?"Agree on compatible ML-KEM settings and a test window with the external administrator.":"Confirm that all members support ML-KEM.",
-      "Test both phases before requiring ML-KEM and disabling standard fallback.");
+    if(c.external.length) add("Coordinate with partner",c.key,c.name,
+      "Confirm the ML-KEM method with the external administrator and schedule a joint test.",
+      "Both administrators confirm that the tunnel connects and renews using ML-KEM.");
     if(c.membershipIncomplete) add("Confirm membership",c.key,c.name,"Verify the complete list of participating gateways with the VPN administrator.",
       "Check support on any members missing from this assessment.");
+    if(c.guide) {
+      const both=c.fallbackPhases.length===2;
+      const scope=both?"Phases 1 and 2":"Phase "+c.fallbackPhases[0];
+      const when=c.external.length?"After testing with the partner":"After testing with all members";
+      add("Disable standard fallback",c.key,c.name+"   /   "+scope,
+        {text:when+", turn off the standard proposal for "+(both?"both phases":scope+" only")+".",
+          bold:false,to:c.guide,sub:"View "+c.topology+" community example",arrow:true},
+        "Rerun the review. Confirm "+scope+" "+(both?"require":"requires")+" ML-KEM, then test tunnel setup and renewal.");
+    }
+    const review=c.checks.filter(f=>f.check==="Q2" && f.short==="Fallback allowed" && !open(f) &&
+      !c.fallbackPhases.some(n=>f.phase==="Phase "+n));
+    if(review.length) add("Review fallback",c.key,c.name+"   /   "+review.map(f=>f.phase).join(", "),
+      review[0].action,"Confirm which methods each member can use and test a new connection and key renewal.");
   }
   if(!tasks.length) add("Confirm coverage","gateways","Managed gateways",
     "Confirm the gateway inventory and review any missing readings.","Verify the negotiated method on active VPN tunnels before relying on the configuration.");
@@ -393,7 +409,7 @@ function recommendations(m) {
 function plan(d,m) {
   const cols=[270,382,358];
   const tasks=recommendations(m);
-  const parts=paginate(tasks.map(t=>d.row(cols,t,{min:68,max:5})),366);
+  const parts=paginate(tasks.map(t=>d.row(cols,t,{min:tasks.length>5?60:68,max:5})),381);
   parts.forEach((batch,i)=>{
     d.add(i?null:"plan");
     let y=heading(d,pages.plan,parts.length>1?"Next steps   /   "+(i+1)+" of "+parts.length:"Next steps",
@@ -408,6 +424,59 @@ function plan(d,m) {
       ". Gateway diagnostics are separate."+(m.partial?" Some data is incomplete. Check API Collection.":""),{size:14.5,max:3});
     d.paragraph(584,split+35,478,(m.sample?"This sample uses simulated data. ":"")+"The review excludes live tunnel negotiation and firewall rules. No configuration changes were made.",{size:14.5,max:3});
   });
+}
+
+// Share one example per topology and phase combination. The action plan links
+// directly to the matching guide page even when several pages are needed.
+function fallbackExamples(communities) {
+  const examples=new Map();
+  for(const c of communities) {
+    if(!c.fallbackPhases.length) continue;
+    const id=c.topology+"-"+c.fallbackPhases.join("-");
+    if(!examples.has(id)) {
+      const page=Math.floor(examples.size/2);
+      examples.set(id,{key:page?"fallback"+page:"fallback",topology:c.topology,phases:c.fallbackPhases});
+    }
+    c.guide=examples.get(id).key;
+  }
+  return [...examples.values()];
+}
+
+function fallbackGuide(d,examples) {
+  for(let i=0;i<examples.length;i+=2) {
+    const group=examples.slice(i,i+2);
+    d.add(group[0].key);
+    const tag="Management API"+(examples.length>2?"   /   "+(i/2+1)+" of "+Math.ceil(examples.length/2):"");
+    let y=heading(d,guideTitle,tag,
+      "Use the Management API to turn off the standard proposal for each affected phase. The app never runs these commands.");
+    d.rect(left,y,width,86,"blush");
+    d.rect(left,y,3,86,"pink");
+    d.text(left+16,y+12,"Before You Begin",17,true,"pink");
+    d.paragraph(left+16,y+38,width-32,
+      "Confirm that every member, including external partners, can use the same ML-KEM method. If a peer cannot agree on a required method, the tunnel can fail to connect or renew.",{color:"ink",leading:19});
+    y+=105;
+    d.text(left,y,group.length===1?"Management API Example":"Choose the Matching Example",19,true,"pink");
+    y=d.paragraph(left,y+30,width,
+      "Use a custom suite with IKEv2 only. Keep Quantum Safe Key Exchange enabled in each affected phase. For Phase 2, also confirm that Perfect Forward Secrecy (PFS) is on. Replace the sample name and include only the phases listed in your action plan.",
+      {color:"ink",leading:20})+18;
+    for(const {topology,phases} of group) {
+      // Never interpolate names or any other API-supplied text into a command.
+      const mesh=topology==="meshed";
+      const title=mesh?"Meshed VPN Community":"Star VPN Community";
+      const target=mesh?'meshed name "ExampleMesh"':'star name "ExampleStar"';
+      const scope=phases.length===2?"both phases":"Phase "+phases[0]+" only";
+      d.text(left,y,title+"   /   Disable fallback in "+scope,16,true);
+      const lines=["mgmt_cli -r true set vpn-community-"+target,
+        ...phases.map(n=>"  ike-phase-"+n+".use-standard-proposal false")];
+      y=d.code(left,y+25,width,lines.map((s,j)=>j===lines.length-1?s:s+" \\"))+16;
+    }
+    d.text(left,y,"Apply and Verify",19,true,"pink");
+    d.paragraph(left,y+30,width,
+      "Once the change is published, install the Access Control policy on participating gateways. Rerun the review and look for ML-KEM required in each affected phase. Then confirm that each tunnel uses ML-KEM when it connects and renews its keys.",
+      {color:"ink",leading:20});
+    d.go(left,699,"Check Point R82.20 VPN Administration Guide",vpnGuide,13.5);
+    d.go(908,699,"Back to action plan","plan",13.5);
+  }
 }
 
 // All report pages are derived from the same completed assessment. No user data
@@ -427,6 +496,8 @@ export async function createReportPdf(report,gatewayRows,images) {
     return {key:c.key,title:c.name,detail:true};
   });
   chapters.splice(-1,0,...details);
+  const examples=fallbackExamples(m.communities);
+  if(examples.length) chapters.push({key:"fallback",title:guideTitle});
   cover(d,m);
   // Reserve the entire contents section before placing the executive summary.
   const toc=chapters.filter(({key})=>key!=="cover"&&key!=="contents");
@@ -441,6 +512,7 @@ export async function createReportPdf(report,gatewayRows,images) {
     bookmarks.push(...extra);
   }
   plan(d,m);
+  fallbackGuide(d,examples);
   contents(d,m,groups);
   const sheets=d.doc.getPages();
   sheets.forEach((p,i)=>{

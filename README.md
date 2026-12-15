@@ -2,7 +2,7 @@
 
 Review post-quantum encryption (PQE) readiness for Check Point site-to-site VPNs in a local browser. See which communities require ML-KEM, which allow standard fallback, and which have a post-quantum method saved but disabled.
 
-**Preview the PDF report.** Once the app is running, choose **Open sample assessment**, then **Export reports → Save PDF report**. The nine-page example uses fictional data and works offline. It includes an executive summary, gateway evidence, individual VPN community findings and a recommended action plan.
+**Preview the PDF report.** Once the app is running, choose **Open sample assessment**, then **Export reports → Save PDF report**. The sample uses fictional data and works offline. It includes an executive summary, gateway evidence, individual VPN community findings and a recommended action plan. Follow the **Partner-East** fallback recommendation to see the Management API example for a star community.
 
 **PQE makes recommendations only.** It never edits objects, publishes changes, installs policy or runs the example `set` commands in the guide. Gateway diagnostics are on by default and run fixed read commands on eligible managed gateways. For an inventory and configuration review with no gateway commands, clear **Enable gateway diagnostics** before signing in.
 
@@ -163,7 +163,8 @@ The **Table of Contents** follows the cover. Select a section or community name 
 1. **Executive Summary** highlights how many communities require ML-KEM, which gateways support it and which findings need review.
 2. **Managed Gateway Information** shows the configured and installed versions, Jumbo Hotfix take, SIC status, **Force ML-KEM** and ML-KEM support. Force ML-KEM reports the Kyber override. The community settings determine whether standard fallback is allowed.
 3. **VPN Community Overview** compares the selected communities. Select a name for the phase settings, encryption, PFS, access controls and recommendations. External gateways appear under the communities they belong to. A gateway-only assessment skips these community pages.
-4. **Recommended Action Plan** links each action to its evidence and explains how to confirm the result.
+4. **Recommended Action Plan** links actions to the evidence and explains how to confirm each result. It lists partner coordination separately, even when fallback is already off.
+5. **How to Disable Standard Fallback** appears after the action plan only when a community with a custom encryption suite offers both ML-KEM and a standard proposal in an eligible phase. Open it from the action plan or table of contents. The examples use sample names and cover only the affected phases. Confirm that every member supports the same ML-KEM method before making a change. Then rerun the review and test that the tunnel connects and renews using ML-KEM.
 
 Treat PDFs and full JSON files as sensitive. They can include company names, IP addresses and configuration details. Review the redacted debug file before sharing it.
 

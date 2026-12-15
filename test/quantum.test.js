@@ -46,7 +46,9 @@ test("the community reports one Q2 result per phase and excludes private respons
   assert.doesNotMatch(JSON.stringify(output),/\bQ3\b/);
   for (const row of output) {
     assert.equal(row.status, "met", row.evidence);
-    assert.ok(Object.values(row).every(value => typeof value === "string"));
+    const {alternateFallback,...fields}=row;
+    assert.equal(alternateFallback,row.check==="Q2" ? false : undefined);
+    assert.ok(Object.values(fields).every(value => typeof value === "string"));
     assert.equal(row.communityUid, community.uid);
     assert.equal(row.subject, community.name);
     assert.ok(!("peer" in row || "pairId" in row || "peerId" in row));
@@ -847,6 +849,19 @@ test("Kyber in a community stays Kyber for every gateway override combination", 
   one["use-standard-proposal"]=false;
   profile["additional-key-exchange-1-methods"].push("none");
   assert.equal(result("Q2","Phase 1").exchange,"Standard fallback allowed");
+});
+
+test("a standard proposal does not hide an alternate profile path around ML-KEM",()=>{
+  const {one,profile,result}=fixture();
+  one["use-standard-proposal"]=true;
+  assert.equal(result("Q2","Phase 1").alternateFallback,false);
+  for (const alternative of ["none","group-20","kyber-768"]) {
+    profile["additional-key-exchange-1-methods"]=["ML-KEM-768",alternative];
+    const finding=result("Q2","Phase 1");
+    assert.equal(finding.alternateFallback,true);
+    assert.match(finding.recommendation,/Review the profile/);
+    assert.doesNotMatch(finding.recommendation,/disable standard fallback/);
+  }
 });
 
 test("Q2 labels account for alternate IKE paths, optional choices and PFS",()=>{

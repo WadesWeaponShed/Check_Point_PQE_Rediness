@@ -93,6 +93,7 @@ export function reportFor(snapshot, connection, reads=[]) {
     if (row.cause) f.cause=text(row.cause);
     if (f.check==="Q2") f.exchange=text(row.exchange)||"Unknown";
     if (row.exchangeMethods) f.exchangeMethods=text(row.exchangeMethods);
+    if (typeof row.alternateFallback==="boolean") f.alternateFallback=row.alternateFallback;
     if (row.technicalDetails) f.technicalDetails=text(row.technicalDetails);
     if (!Object.hasOwn(rank,f.status)) f.status = "unknown";
     if (!Object.hasOwn(weight,f.severity)) f.severity = "info";

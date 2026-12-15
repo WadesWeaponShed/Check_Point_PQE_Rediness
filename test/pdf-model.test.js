@@ -28,6 +28,8 @@ test("the report uses assessment totals and separates gateway support from both-
   assert.ok(gateways.every(g=>g.uid!=="vendor"));
   const [branch,depot,partner]=communities;
   assert.deepEqual(communities.map(c=>c.exchange),["required","disabled","optional"]);
+  assert.deepEqual(communities.map(c=>c.topology),["meshed","star","star"]);
+  assert.deepEqual(communities.map(c=>c.fallbackPhases),[[],[],[1,2]]);
   assert.deepEqual(branch.members.map(g=>g.uid),["hq","west","east"]);
   assert.equal(branch.checks.length,6);
   assert.ok(branch.checks.every(c=>c.status==="met"));
@@ -43,6 +45,63 @@ test("the report uses assessment totals and separates gateway support from both-
   assert.equal(partner.checks[5].severity,"high");
   assert.match(partner.checks[5].setting,/satellite gateways only/);
   assert.ok(!JSON.stringify(communities).includes("Standalone-Gateway"));
+});
+
+test("fallback guidance selects only the affected phases, independently of the community verdict",()=>{
+  const data=sample(["branches"],false);
+  const [c]=data.communities;
+  const first=c["ike-phase-1"],second=c["ike-phase-2"];
+  const phases=()=>model(data).communities[0].fallbackPhases;
+  second["use-standard-proposal"]=true;
+  assert.deepEqual(phases(),[2]);
+  first["use-standard-proposal"]=true;
+  assert.deepEqual(phases(),[1,2]);
+  second["ike-p2-use-pfs"]=false;
+  assert.deepEqual(phases(),[1]);
+  delete second["ike-p2-use-pfs"];
+  assert.deepEqual(phases(),[1]);
+  second["ike-p2-use-pfs"]=true;
+  delete first["use-standard-proposal"];
+  assert.deepEqual(phases(),[2]);
+  first["use-standard-proposal"]=true;
+  first["use-multiple-key-exchanges"]=false;
+  assert.deepEqual(phases(),[2]);
+});
+
+test("the fallback guide needs a readable custom IKEv2 community and known topology",()=>{
+  for (const change of [
+    {complete:false},{type:"unknown"},{"encryption-suite":"suite-b-gcm-128"},
+    {"encryption-suite":"vpn-a"},{supportIkeV2:false},
+    {"encryption-method":"prefer ikev2 but support ikev1"},{"encryption-method":"unknown"}
+  ]) {
+    const data=sample(["partners"]);
+    Object.assign(data.communities[0],change);
+    const [c]=model(data).communities;
+    assert.deepEqual(c.fallbackPhases,[],JSON.stringify(change));
+    if (change.type) assert.equal(c.topology,"");
+    assert.doesNotMatch(c.checks.map(f=>f.action).join(" "),/disabling standard fallback/);
+  }
+});
+
+test("a second fallback path through the profile excludes that phase even with the standard proposal enabled",()=>{
+  const data=sample(["branches"],false);
+  const [c]=data.communities;
+  c["ike-phase-1"]["use-standard-proposal"]=true;
+  for (const alternative of ["none","group-19","kyber-768"]) {
+    data.profiles[0]["additional-key-exchange-1-methods"]=["ml-kem-768",alternative];
+    const [community]=model(data).communities;
+    assert.deepEqual(community.fallbackPhases,[],alternative);
+    assert.doesNotMatch(community.checks[1].action,/disabling standard fallback/);
+    assert.doesNotMatch(community.priority,/disabling standard fallback/);
+  }
+});
+
+test("an older report missing profile path evidence cannot trigger fallback commands",()=>{
+  const report=reportFor(sample(["partners"]),connection);
+  for (const f of report.findings) delete f.alternateFallback;
+  const [c]=pdfModel(report,[]).communities;
+  assert.equal(c.exchange,"optional");
+  assert.deepEqual(c.fallbackPhases,[]);
 });
 
 test("membership links are UID-based, preserve all cluster readings and distinguish unknown references",()=>{

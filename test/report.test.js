@@ -44,7 +44,7 @@ test("sample report separates six domain gateways from three community assessmen
   for(const row of report.findings) {
     assert.deepEqual(Object.keys(row).sort(),["check","communityUid","evidence","id","owner","phase",
       "recommendation","rollback","severity","status","subject","title","validation",...(row.check==="Q2"?["exchange"]:[]),
-      ...(row.check==="Q2" && row.communityUid!=="logistics"?["exchangeMethods"]:[]),
+      ...(row.check==="Q2" && row.communityUid!=="logistics"?["exchangeMethods","alternateFallback"]:[]),
       ...(["Q1","Q2","Q5","X1"].includes(row.check) || (row.check==="Q4" && row.communityUid==="logistics")?["technicalDetails"]:[])].sort());
   }
 });

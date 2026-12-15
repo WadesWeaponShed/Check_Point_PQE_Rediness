@@ -75,7 +75,7 @@ function detailList(row) {
       el("dd","","Although these settings are outside the scope of Post-Quantum Encryption (PQE), they are important to the overall security of your VPN community. " +
         "Encryption protects communications between VPN members, while Access Control determines which systems and services are permitted to communicate."));
   }
-  const showFallback=row.check==="Q2" && row.exchange==="Standard fallback allowed" && row.technicalDetails;
+  const showFallback=row.check==="Q2" && row.exchange==="Standard fallback allowed" && row.technicalDetails && !row.alternateFallback;
   if (row.evidence) {
     const label=el("dt","","Evidence");
     if (!row.technicalDetails && row.exchange && row.status!=="na" && row.status!=="unknown") {

@@ -274,14 +274,17 @@ function proposal(phase, mke, second) {
   if (!feasible(slots, () => true)) return { detail: "No valid combination of distinct key exchanges was found." };
   const methods = slots.flat();
   const legacy = methods.some(m => kyber.test(m));
-  const fallback = standard || feasible(slots, m => !mlkem.test(m));
+  // Evaluate the profile even when a separate standard proposal is enabled.
+  // Removing that proposal cannot require ML-KEM if the profile can skip it.
+  const alternateFallback = feasible(slots, m => !mlkem.test(m));
+  const fallback = standard || alternateFallback;
   const classical = standard || feasible(slots, m => !mlkem.test(m) && !kyber.test(m));
   const mlKemMethods = [...new Set(methods.filter(m => mlkem.test(m)).map(m => m.replace(mlkem, "ML-KEM-$1")))];
   const state = mlKemMethods.length ? fallback ? "optional" : "required" : legacy ? "legacy" : "off";
   // Keep the default MKE base in the proposal calculation without calling it out in the report.
   const baseText = base.length === 1 && base[0] === "group15" ? "" : base.map(m => "DH " + m.slice(5)).join(", ") + " and ";
   const detail = `use-multiple-key-exchanges = true. ${name} uses ${baseText}${details.join(", ")}. Standard proposal ${standard ? "enabled" : "disabled"}.`;
-  return { state, legacy, standard, classical, detail, mlKemMethods };
+  return { state, legacy, standard, alternateFallback, classical, detail, mlKemMethods };
 }
 
 const standardFallback = "Standard fallback allowed";
@@ -672,6 +675,7 @@ export function assessQuantum(snapshot) {
       }
       q2.exchange = exchangeLabel(result, community);
       if (result.mlKemMethods) q2.exchangeMethods = [...result.mlKemMethods, ...(result.legacy ? ["Kyber"] : [])].join(", ");
+      if (result.mlKemMethods?.length) q2.alternateFallback = result.alternateFallback;
       // Keep compatibility warnings and alternate IKE paths visible.
       if (q2.exchange === mlKemRequired && q2.status === "met") {
         explainMlKem(q2, result.mlKemMethods, community);
@@ -680,6 +684,9 @@ export function assessQuantum(snapshot) {
         // An alternate slot or IKEv1 path alone does not imply two proposals.
         if (result.standard && q2.status !== "unknown") {
           explainMlKem(q2, result.mlKemMethods, community);
+          if (result.alternateFallback) {
+            q2.recommendation = "The exchange profile also allows a connection without ML-KEM. Review the profile with all members before removing the standard proposal.";
+          }
         }
       }
       rows.push(q2);

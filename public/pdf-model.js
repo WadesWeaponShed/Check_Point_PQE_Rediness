@@ -6,8 +6,22 @@ const order = ["Q1","Q2","Q4","Q5","X1"];
 const labels = {Q1:"IKE version",Q2:"Key exchange",Q4:"Encryption",Q5:"Phase 2 PFS",X1:"Access control"};
 const byName = (a,b)=>a.name.localeCompare(b.name);
 const unknown = (setting,action)=>({short:"Unverified",setting,action});
+const reviewProfile = "Review the exchange profile and available methods before requiring ML-KEM.";
 
-function phaseEvidence(f,ev) {
+// A standard proposal can coexist with an alternate path through the profile.
+// Show a change only when removing that phase's proposal would require ML-KEM.
+function fallbackTargets(phases,ev,topology) {
+  if (!topology || ev?.suite!=="Custom" || ev.method!=="IKEv2 only" || ev.supportIkeV2===false) return [];
+  return phases.filter(f=>{
+    const flags=f.phase==="Phase 1" ? ev.phase1Flags :
+      f.phase==="Phase 2" && ev.phase2Flags?.pfs===true ? ev.phase2Flags : null;
+    return flags?.multiple===true && flags.standard===true && f.alternateFallback===false &&
+      (f.status==="met" || f.status==="finding") && f.exchange==="Standard fallback allowed" &&
+      f.exchangeMethods?.includes("ML-KEM") && !f.exchangeMethods.includes("Kyber");
+  });
+}
+
+function phaseEvidence(f,ev,canDisableFallback) {
   const phase=f.phase==="Phase 1" ? ev.phase1Flags : ev.phase2Flags;
   if (!f.phase) return unknown("Exchange settings unverified for this suite.","Verify the suite and both exchanges in SmartConsole.");
   if (f.status==="na") return {short:"Not applicable",setting:"No separate exchange because PFS is off.",
@@ -40,8 +54,7 @@ function phaseEvidence(f,ev) {
   const action=methods.includes("Kyber") ? "Check compatibility with Kyber and confirm ML-KEM support." :
     ev.method!=="IKEv2 only" ? "Require IKEv2 only after confirming member support." :
     required ? "Confirm the negotiated method during establishment and renewal." :
-    phase.standard ? "Confirm all members support ML-KEM before disabling standard fallback." :
-    "Review alternate methods before requiring ML-KEM.";
+    canDisableFallback ? "Confirm all members support ML-KEM before disabling standard fallback." : reviewProfile;
   return {short,setting,action};
 }
 
@@ -76,7 +89,7 @@ function accessEvidence(f,{access}) {
     action:actions.join(" ") || "Retain explicit access rules and leave Wire Mode off."};
 }
 
-function checkEvidence(f,community) {
+function checkEvidence(f,community,canDisableFallback) {
   const ev=community.evidence;
   if (!community.read || !ev) return unknown("Community details unavailable.","Check community read permissions and retry.");
   switch (f.check) {
@@ -86,7 +99,7 @@ function checkEvidence(f,community) {
         action:"Confirm member compatibility and enable IKEv2 only."};
       return {short:f.status==="met" ? "IKEv2 only" : ev.method==="IKEv1 only" ? "IKEv1 only" : "IKEv1 allowed",
         setting:ev.method,action:f.status==="met" ? "Keep IKEv2 only." : "Confirm all members support IKEv2 and require IKEv2 only."};
-    case "Q2": return phaseEvidence(f,ev);
+    case "Q2": return phaseEvidence(f,ev,canDisableFallback);
     case "Q4": return tunnelEvidence(f,ev);
     case "Q5":
       if (f.status==="unknown") return unknown("Perfect Forward Secrecy unverified.","Verify the Phase 2 PFS setting.");
@@ -131,8 +144,8 @@ function describe(c) {
     review[0]?.action || missing?.action ||
     (external.length && "Confirm ML-KEM support with the external administrator.") ||
     (c.membershipIncomplete && "Verify the full membership and gateway capabilities.") ||
-    (exchange==="optional" ? "Confirm member support before disabling standard fallback." :
-      "Confirm negotiated ML-KEM during tunnel establishment and renewal.");
+    (c.fallbackPhases.length ? "Confirm member support before disabling standard fallback." :
+      exchange==="optional" ? reviewProfile : "Confirm negotiated ML-KEM during tunnel establishment and renewal.");
   return {summary:statements[exchange]+note,priority};
 }
 
@@ -153,18 +166,22 @@ export function pdfModel(report,gatewayRows) {
   const peers=externalGatewaysByCommunity(report);
   const communities=report.inventory.communities.map(c=>{
     const rows=findings.get(c.uid)||[];
+    const type=c.type==="vpn-community-star" ? "Star" : c.type==="vpn-community-meshed" ? "Mesh" : "VPN";
+    const topology=type==="Star" ? "star" : type==="Mesh" ? "meshed" : "";
+    const ev=c.evidence;
+    const phases=rows.filter(f=>f.check==="Q2");
+    const targets=c.read ? fallbackTargets(phases,ev,topology) : [];
     const checks=rows.map(f=>({
       label:f.phase || labels[f.check],check:f.check,phase:f.phase,status:f.status,severity:f.severity,
-      ...checkEvidence(f,c)
+      ...checkEvidence(f,c,targets.includes(f))
     })).sort((a,b)=>order.indexOf(a.check)-order.indexOf(b.check) || a.phase.localeCompare(b.phase));
     const members=(c.managedGatewayUids||[]).flatMap(uid=>managed.get(uid)||[]);
     const external=(peers.get(c.uid)?.rows||[]).map(g=>({name:g.name||"Unnamed gateway",ipAddress:g.ipAddress||"Not reported"}));
-    const type=c.type==="vpn-community-star" ? "Star" : c.type==="vpn-community-meshed" ? "Mesh" : "VPN";
-    const ev=c.evidence;
     const memberCount=type==="Star" ? (Number.isInteger(ev?.centers) && Number.isInteger(ev?.satellites) ? ev.centers+ev.satellites : null) : ev?.members??null;
-    const community={uid:c.uid,name:c.name||"Unnamed community",type,read:c.read,members,external,memberCount,
+    const community={uid:c.uid,name:c.name||"Unnamed community",type,topology,read:c.read,members,external,memberCount,
       membershipIncomplete:!c.read || c.membershipIncomplete!==false,checks,
-      exchange:exchangeState(rows.filter(f=>f.check==="Q2"),ev)};
+      fallbackPhases:targets.map(f=>f.phase==="Phase 1"?1:2).sort(),
+      exchange:exchangeState(phases,ev)};
     return {...community,...describe(community)};
   }).sort(byName);
   return {communities,gateways:gatewayRows,counts};
