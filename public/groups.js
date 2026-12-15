@@ -35,9 +35,10 @@ export function gatewayMatches(report, {query = "", status = "", severity = ""} 
     matchingGateways(report, query).length > 0;
 }
 
+// External peers belong in their community tables, outside the diagnostic scope.
 // When a member matches, keep its cluster together so discrepancies are visible.
 export function matchingGateways(report, query = "") {
-  const all = report.inventory?.gateways || [];
+  const all = (report.inventory?.gateways || []).filter(g => !g.externallyManaged);
   const needle = query.trim().toLowerCase();
   if (!needle || gatewayStatusTitle.toLowerCase().includes(needle)) return all;
   const versions=versionEnabled(report.scope);

@@ -2,7 +2,7 @@
 
 December 14, 2026 · Implementation review · VPN configuration and gateway diagnostics · Offline validation
 
-**Start with Gateway PQE Support Status.** Every assessment lists visible security gateways and clusters in the selected management domain, including gateways outside any VPN. Optional diagnostics show each eligible gateway or cluster member’s Kyber override, installed release and Jumbo Hotfix take. For selected site-to-site VPNs, five checks assess the saved configuration, including whether peers can still choose a conventional exchange. Live negotiation remains unverified until you check both ends of the tunnel.
+**Start with Gateway PQE Support Status.** The **Managed Gateway Information** table and status totals cover only managed gateways and clusters in the selected domain, including gateways outside any VPN. Optional diagnostics show each eligible gateway or cluster member’s Kyber override, installed release and Jumbo Hotfix take. For selected site-to-site VPNs, five checks assess the saved configuration, including whether peers can still choose a conventional exchange. Live negotiation remains unverified until you check both ends of the tunnel.
 
 [Walk through the sample](#worked-example) · [Investigate failures and Unknown results](#reading-a-report) · [Inspect a request](#request-examples) · [Review external gateways](#externally-managed-gateways) · [Check SIC and the gateway flag](#gateway-diagnostics) · [Read the five checks](#check-index) · [Review a discrepancy](#review-workbook)
 
@@ -14,13 +14,13 @@ PQE can use **eight versioned configuration commands** and, when enabled, **thre
 | --- | --- | --- |
 | 1 · IKE method | Check the community’s IKE method in Q1. Review gateway releases and hotfixes separately in **Gateway PQE Support Status**. | The community’s configured IKE method and a gateway’s runtime compatibility answer different questions. |
 | 2 · Proposals | Check each phase’s proposal switches before inspecting the multiple key exchange profile. | Management can return a saved ML-KEM profile even when the phase has multiple key exchanges disabled. |
-| 3 · Goal | In Q2, compare the key exchange for each phase with the selected goal. | Optional ML-KEM can meet the migration goal. Requiring it affects compatibility with peers that still need fallback. |
+| 3 · Fallback | In Q2, check whether each phase requires ML-KEM or allows standard fallback. | A peer can use a conventional exchange when fallback is allowed. |
 | 4 · Coverage | Review the suite in Q4, Phase 2 Perfect Forward Secrecy (PFS) in Q5 and community access in X1. | An approved suite can still have PFS disabled. X1 identifies service exclusions and Wire Mode settings. |
 
 ### What a result means
 
 - **Review** (`finding`) means a programmed condition matched. Read the evidence and recommendation before acting.
-- **Meets goal** (`met`) is specific to one check. A phase can meet the Q2 migration goal while still allowing standard fallback.
+- **Meets goal** (`met`) is specific to one check. A phase can pass the Q2 readiness check while still allowing standard fallback.
 - **Unknown** (`unknown`) means a needed value or interpretation is missing. A known blocker can take precedence over missing evidence.
 - **Not applicable** (`na`) explains an intentional exclusion, such as a separate Phase 2 exchange when PFS is off.
 
@@ -32,15 +32,15 @@ Custom, Suite-B-GCM-128 and Suite-B-GCM-256 each produce **six results per commu
 
 In the [local app](http://127.0.0.1:3182/), choose **Open sample assessment**. **Gateway PQE Support Status** opens above **VPN Communities**. No scripts run in sample mode.
 
-Find **Denver-Branch** among the six gateways. Its simulated SIC test succeeds and **Installed / JHF** shows **R82 · Take 39**. The **PQE support** column shows **Hybrid Kyber** and recommends upgrading to R82 JHF Take 41 or higher for standard ML-KEM. The override reading is unavailable, but the installed version is sufficient for this recommendation.
+Find **Denver-Branch** among the five managed gateways. Its simulated SIC test succeeds and **Installed / JHF** shows **R82 · Take 39**. The **PQE support** column shows **Hybrid Kyber** and recommends upgrading to R82 JHF Take 41 or higher for standard ML-KEM. The override reading is unavailable, but the installed version is sufficient for this recommendation.
 
 **Standalone-Gateway** runs R82.10 Take 24 and belongs to no community. Its simulated override reads 0. The Take 41 threshold applies only to R82. Chicago-Hub and Boston-Branch run R82.20 Take 12. Depot-Edge fails SIC and skips the script.
 
-The sample starts with **Migration readiness** and all three communities. In the sidebar, open **Partner-East → Externally Managed Gateways** to find **Partner-Gateway** by name and IP address. Then compare the two phases under **Partner-East**.
+The sample starts with all three communities selected. In the sidebar, open **Partner-East → Externally Managed Gateways** to find **Partner-Gateway** by name and IP address. Then compare the two phases under **Partner-East**.
 
 | Community | Observed settings | Assessment |
 | --- | --- | --- |
-| Partner-East | IKEv2 only. Both phases offer ML-KEM-768 and a standard proposal. | Q1 and both Q2 phases meet the migration criteria. Both Q2 titles read “ML-KEM optional: **Standard Fallback Allowed**”. X1 flags implied acceptance for satellite gateways. The external gateway’s capabilities need separate confirmation. |
+| Partner-East | IKEv2 only. Both phases offer ML-KEM-768 and a standard proposal. | Q1 and both Q2 phases pass the readiness check. Both Q2 titles read “ML-KEM optional: **Standard Fallback Allowed**”. X1 flags implied acceptance for satellite gateways. The external gateway’s capabilities need separate confirmation. |
 | Distribution Centers | IKEv1 is allowed. Phase 1 has ML-KEM-1024 configured but inactive and offers a standard exchange with DH group 14. Both phases use AES-128. Phase 2 PFS is off. | Q1, Q2 Phase 1, Q4 and Q5 flag gaps. Q2 shows **Standard only** for Phase 1 and **N/A** for Phase 2. |
 | Branch Mesh | IKEv2 only. Both phases require ML-KEM. Phase 2 PFS is on. | All six community results meet the sample criteria. Both phases require ML-KEM-768 with standard fallback disabled. Check a live tunnel to see which method the gateways used. |
 
@@ -50,16 +50,15 @@ Expand **Distribution Centers** to review three related results.
 - **Phase 2 Key Exchange Depends on Phase 1** explains why there is no independent Phase 2 exchange to assess. Q5 flags disabled PFS separately.
 - **Tunnel Cryptography Requires Improvement** identifies AES-128 in both phases and DH group 14 in Phase 1. Compare them with the options in **Supported PQE Ciphers**.
 
-Open **Key exchange by community** to compare both phases, **Encryption suite** and **Phase 2 PFS** (On, Off or Unknown) on one row. The printed report includes these columns too. Chicago-Hub’s simulated override is 1, while Partner-East allows standard fallback. Branch Mesh requires ML-KEM in its configuration even though Denver-Branch needs an upgrade to support it.
+Open **Key exchange by community** to compare both phases, **Encryption suite** and **Phase 2 PFS** (On, Off or Unknown) on one row. Chicago-Hub’s simulated override is 1, while Partner-East allows standard fallback. Branch Mesh requires ML-KEM in its configuration even though Denver-Branch needs an upgrade to support it.
 
-Under **Assessment scope**, choose **Clear selection** and **Run again**. All six gateway records remain visible with zero VPN checks. Select only Partner-East and run again for six VPN results and the same six gateway records. Switch to **Require post-quantum exchange** and run again. Both Q2 results become high findings because the standard proposal allows fallback. The exchange labels stay the same because the configuration did not change.
+Under **Assessment scope**, choose **Clear selection** and **Run again**. The table still shows five managed gateways, with zero VPN checks. Select only Partner-East and run again for six VPN results. **Partner-Gateway** reappears under that community.
 
 Select all three communities to reproduce these totals.
 
 | Sample selection | Results | Review | Unknown | Meets goal | N/A |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Migration readiness | 18 | 5 | 0 | 12 | 1 |
-| Require post-quantum exchange | 18 | 7 | 0 | 10 | 1 |
+| All three communities | 18 | 5 | 0 | 12 | 1 |
 
 The [sample](src/workflows/pqe/sample.js) sends a prepared snapshot to the evaluator without a management connection. The [offline command audit](#offline-verification) separately exercises request construction.
 
@@ -67,7 +66,7 @@ The [sample](src/workflows/pqe/sample.js) sends a prepared snapshot to the evalu
 
 1. **Connect** to an SMS, Smart-1 Cloud tenant or selected MDS domain/CMA. The login form selects **Enable gateway diagnostics** by default. This requests the account’s assigned permissions, which can include write privileges. Clear the checkbox before logging in for a read-only session limited to inventory and VPN configuration. PQE uses the same primary session for all operations and never changes configuration. It asks `show-api-versions` for support, preferring v2.2, then v2.1, then v2. Unsupported versions stop discovery.
 2. **Discover** both star and meshed communities. An unavailable list raises a warning. If discovery returns no communities, the active session still supports a gateway-only assessment.
-3. **Select** a goal and any communities to review. Only UIDs from this session are valid. Duplicate selections are collapsed. An empty list (`communityUids: []`) skips community details, profiles and all VPN checks. The goal changes Q2 scoring and never triggers extra reads.
+3. **Select** the communities to review. Only UIDs from this session are valid. Duplicate selections are collapsed. An empty list (`communityUids: []`) skips community details, profiles and all VPN checks.
 4. **Collect** community details and any incomplete profile references from the community’s two phases. On every run, page through the gateway and interoperable device inventories for UIDs, names, types, configured versions and external addresses. The collector limits concurrent work to four items per stage before framework throttling.
 5. **Check gateways** when the session allows diagnostics. Under **Assessment scope**, the browser selects both **Check the gateway ML-KEM override** and **Read installed release and Jumbo Hotfix take** by default. Clear the version check for an override-only assessment or clear the override check to skip diagnostics for this run. Diagnostics cover **all eligible targets in the domain**, even when you clear the community selection. [See the SIC and script sequence](#gateway-diagnostics).
 6. **Evaluate** each selected community once. The gateway inventory and diagnostics have their own results. Gateway releases, hotfixes, SIC and script output never alter the community scores. A stopped assessment or expired session discards the partial report. Logout closes the primary session.
@@ -86,7 +85,7 @@ List requests use `limit: 500` and start at `offset: 0`. Standard and full refer
 | `show-vpn-communities-meshed` | Standard list at login | Mesh names and UIDs for selection |
 | `show-vpn-community-star` | Full by `uid` for each selected star | Center and satellite membership, center mesh flag, IKE method, suite, phases, exception count and access settings |
 | `show-vpn-community-meshed` | Full by `uid` for each selected mesh | Membership, IKE method, suite, phases, exception count and access settings |
-| `show-multiple-key-exchanges` | Full by `uid` or `name` for unresolved profiles in Custom and Suite-B-GCM phases | Base group and additional method lists 1 through 7 for Q2, plus Custom DH checks in Q4 |
+| `show-multiple-key-exchanges` | Full by `uid` or `name` for unresolved profiles in Custom and Suite-B-GCM phases | Base group and additional method lists 1 through 7 for Q2 |
 | `show-gateways-and-servers` | Paged inventory on every run | Gateway and cluster UID, name, type, configured version and external management information |
 | `show-interoperable-devices` | Full, paged inventory on every run | External device UID, name and reported IPv4 or IPv6 addresses |
 | `show-simple-cluster` | Full by cluster UID, only for diagnostics | Member identities for SIC and script targeting |
@@ -109,7 +108,7 @@ mgmt_cli show vpn-community-meshed name "Example Mesh" details-level full --form
 
 Expand a VPN community in the sidebar. **Externally Managed Gateways** appears last when the app can confirm at least one external member. The table lists each peer by **Name** and **IP Address**, even with diagnostics off. A shared peer appears once in each community it belongs to.
 
-Unreadable communities and gateway-only assessments have no external member table. **Gateway PQE Support Status** and the gateway CSV still cover the domain inventory. External gateways receive no SIC tests or scripts. Listing them adds no API requests, leaves VPN scores unchanged and does not confirm PQE readiness.
+Unreadable communities and gateway-only assessments have no external member table. The full JSON report retains the entire domain inventory, including external gateways. External gateways receive no SIC tests or scripts. Listing them adds no API requests, leaves VPN scores unchanged and does not confirm PQE readiness.
 
 PQE matches gateway UIDs across the domain inventory, the interoperable device list and typed gateway references from selected star and mesh communities. For example, a community can return an `interoperable-device` with a name and UID but no IP. PQE uses the matching device record to supply its IPv4 or IPv6 address.
 
@@ -175,7 +174,7 @@ The framework decodes the task response from Base64. PQE checks the task and tar
 
 **Gateway PQE Support Status** opens above **VPN Communities**. **Configured** shows the management object’s release. With version checking on, **PQE support** uses only the **Installed / JHF** reading verified after successful SIC for that gateway or cluster member. The app never substitutes the parent cluster’s version or the override value. The result adds no requests and leaves VPN scores unchanged.
 
-**PQE support by version** opens expanded so you can compare releases. Select the heading to collapse it. Both print views and the gateway CSV include each member’s support result and any upgrade recommendation.
+**PQE support by version** opens expanded so you can compare releases. Select the heading to collapse it.
 
 | Installed software | Site-to-site VPN capability |
 | --- | --- |
@@ -188,7 +187,7 @@ Unverified or unlisted releases get no upgrade recommendation. Review the overri
 
 If the run says **Configuration only**, check **Assessment scope**. If the gateway checkbox is unavailable, save any reports you need and log in again with **Enable gateway diagnostics** selected. A server restart is unnecessary.
 
-See **Key exchange by community** for the Q2 results. A phase may require post-quantum exchange even when the gateway override is off. A setting of 1 alone cannot prove a tunnel is restricted to post-quantum exchange or that it negotiated ML-KEM.
+See **Key exchange by community** for the Q2 results. A phase may require ML-KEM even when the gateway override is off. A setting of 1 alone cannot prove a tunnel is restricted to post-quantum exchange or that it negotiated ML-KEM.
 
 Code · [Gateway types](src/workflows/pqe/collect.js#L100) · [Target selection](src/workflows/pqe/collect.js#L122) · [UID deduplication](src/workflows/pqe/collect.js#L253) · [SIC and output validation](src/workflows/pqe/gateway.js) · [Task polling](src/session-manager.js)
 
@@ -216,7 +215,7 @@ A representative fragment from a synthetic Phase 1 reply shows why seeing the pr
     "multiple-key-exchanges": {
       "uid": "mke",
       "name": "Hybrid ML-KEM 768",
-      "key-exchange-methods": ["group-19"],
+      "key-exchange-methods": ["group-15"],
       "additional-key-exchange-1-methods": ["ML-KEM-768"]
     }
   }
@@ -236,7 +235,7 @@ Code · [List validation](src/check-point-client.js#L134) · [Allowed evidence f
 | ID | Question | Unit |
 | --- | --- | --- |
 | [Q1](#q1-community-ike-method) | Does the community require IKEv2 only? | Community |
-| [Q2](#q2-proposal-contents) | Does the proposal offer ML-KEM, and do its fallback paths meet the selected goal? | Community and phase |
+| [Q2](#q2-proposal-contents) | Does the proposal offer ML-KEM? Can a peer connect without it? | Community and phase |
 | [Q4](#q4-tunnel-settings) | Do the conventional tunnel settings meet the app baseline? | Community across both phases |
 | [Q5](#q5-phase-2-pfs) | Is Perfect Forward Secrecy enabled in Phase 2? | Community |
 | [X1](#x1-community-access) | Does the community itself change access, encryption or inspection? | Selected community |
@@ -247,13 +246,13 @@ PQE uses the selected community’s own settings. Membership lists describe inve
 
 If `granular-encryptions` contains exceptions, PQE reports the count and warns that these entries need separate review. It does not request their profiles or apply them to the community defaults. Review those exceptions in SmartConsole before relying on a community result for an individual tunnel.
 
-For example, a Custom phase with AES-GCM-128, DH group 15, ML-KEM-1024 in slot 1 and both proposal switches enabled offers ML-KEM with fallback. Q2 flags fallback when the goal requires ML-KEM. Q4 accepts the cipher and flags group 15 under either goal because the local minimum is 19.
+For example, a Custom community uses AES-GCM-128 and DH group 19 in Phase 1. Its multiple key exchange profile includes ML-KEM-1024, and both proposal switches are enabled. Q2 reports optional ML-KEM with standard fallback. Q4 accepts the community’s Phase 1 cipher and group 19.
 
 **Interpreting a preset** · The [v2.2 API schema](https://sc1.checkpoint.com/documents/latest/APIs/data/v2.2/dynamic/apis.json) describes the phase objects as Custom settings. Full Suite-B community replies can also include proposal switches, profiles and a Phase 2 PFS flag. PQE uses those explicit values for Q2 and Q5. Q4 accepts either Suite-B-GCM preset by name, so values left in the Custom cipher and DH fields cannot override the preset. Verify discrepancies in SmartConsole. These results describe the reported configuration and cannot confirm a live exchange.
 
 For VPN A, VPN B or a missing or unrecognized suite, Q2 and Q4 remain Unknown. Verify `encryption-suite` in the full community reply. Q1, Q5 and X1 run independently.
 
-Code · [Community fields](src/workflows/pqe/quantum.js#L42) · [Community evaluation](src/workflows/pqe/quantum.js#L492)
+Code · [Community fields](src/workflows/pqe/quantum.js#L42) · [Community evaluation](src/workflows/pqe/quantum.js#L603)
 
 ## Q1 Community IKE method
 
@@ -293,7 +292,7 @@ The [gateway override](#gateway-diagnostics) substitutes ML-KEM when a proposal 
 3. The evaluator normalizes case, spaces, underscores and hyphens. It recognizes DH groups 1, 2, 5, 14–21 and 24, ML-KEM or Kyber with sizes 512, 768 or 1024, and `none` in additional slots. Missing or malformed base groups, no visible extra choices, unsupported methods or an impossible combination give Unknown.
 4. It looks for a feasible selection of distinct methods across mandatory slots. A slot containing `none` may be skipped. It repeats the test excluding ML-KEM. This models proposal choices using [RFC 9370](https://www.rfc-editor.org/rfc/rfc9370.html#section-2.2.1). It does not simulate the remote peer.
 5. PQE evaluates each method as configured. A gateway flag of 1 can affect a running gateway’s choice, but a Kyber entry stays Kyber in the community report.
-6. If ML-KEM appears, a standard proposal or a feasible choice without ML-KEM makes it **optional**. Otherwise it is **required by this proposal**. Q2 then checks the IKE method, compatibility and selected goal.
+6. If ML-KEM appears, a standard proposal or a feasible choice without ML-KEM makes it **optional**. Otherwise it is **required by this proposal**. Q2 then checks the IKE method and compatibility.
 
 **Quantum Safe Key Exchange Disabled** means only the standard proposal is enabled for that phase. If the community reply identifies a saved ML-KEM or legacy Kyber method, the evidence names it. Expand **Technical Details** to see the proposal switches and the numbered slots containing those methods. A profile name, comment or UID alone cannot confirm which methods are saved. PQE skips lookups for disabled profiles.
 
@@ -301,13 +300,13 @@ The [gateway override](#gateway-diagnostics) substitutes ML-KEM when a proposal 
 
 **If MKE is disabled** · Verify compatibility, then open **VPN Communities** in SmartConsole. Select the affected community, open **Encryption** and enable **Quantum Safe Key Exchange**. Run the assessment again. Check **API Collection → Community IKE settings** for multiple key exchanges **On** and verify `use-multiple-key-exchanges: true` in the affected phase’s full reply. Check Q5 as well if Phase 2 PFS was off. PQE only recommends these steps.
 
-**Review** · Check the binding of each phase to its actual profile. A base group 19 plus one additional choice of ML-KEM-768 with standard disabled requires ML-KEM in this model. Add `none` to that slot and ML-KEM becomes optional. A different IKE path or an incompatible peer can still invalidate the rollout. Check the community IKE method in Q1 before considering enforcement.
+**Review** · Check which profile each phase uses. With standard fallback disabled, a profile that requires ML-KEM-768 in its only additional slot requires ML-KEM in this model. Add `none` to that slot and ML-KEM becomes optional. A different IKE path or an incompatible peer can still invalidate the rollout. Check the community IKE method in Q1 before considering enforcement.
 
 ### Exchange labels and fallback
 
-The goal affects only the Q2 score. **Key exchange by community** shows the configured path for each phase independently of that goal.
+**Key exchange by community** shows the configured path for each phase. Check for **Standard fallback allowed** even when the phase passes the readiness check.
 
-When a phase requires ML-KEM, **Evidence** names the configured methods and explains why the exchange stops if the gateways cannot agree. When a phase also offers a standard proposal, **Evidence** explains how a peer can choose that option. Expand **Technical Details** in either result to see the profile, DH group, exchange slots and proposal settings. Search still finds these values while the section is closed. The full print report shows them expanded. JSON and VPN checks CSV keep them in `technicalDetails`.
+When a phase requires ML-KEM, **Evidence** names the configured methods and explains why the exchange stops if the gateways cannot agree. When a phase also offers a standard proposal, **Evidence** explains how a peer can choose that option. Expand **Technical Details** in either result to see the profile, exchange slots and proposal settings. Search still finds these values while the section is closed. The full JSON report keeps them in `technicalDetails`.
 
 When the standard proposal is enabled, the two [Management API examples](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm) under **Recommendation** use sample names for a mesh and a star. Each example affects both phases of a custom encryption suite. Confirm compatibility, both phases’ Quantum Safe Key Exchange settings and Phase 2 PFS first. The app never runs these commands.
 
@@ -320,27 +319,26 @@ When the standard proposal is enabled, the two [Management API examples](https:/
 | Unknown | The evidence is insufficient to classify the path. |
 | N/A | PFS is off, so there is no independent Phase 2 exchange. |
 
-**How the goal affects the review**
+**How Q2 scores readiness**
 
 | First matching condition for a phase with sufficient proposal evidence | Q2 result |
 | --- | --- |
-| MKE off and the standard proposal enabled | **Standard only**. Medium finding for migration, high finding when ML-KEM is required. |
+| MKE off and the standard proposal enabled | **Standard only**. Medium finding. |
 | MKE off and the standard proposal flag false, missing or malformed | Medium finding for disabled MKE. The exchange label stays Unknown. |
 | The community offers ML-KEM but reports `supportIkeV2: false` directly on the community | High finding. The exchange label stays Unknown until the conflict is resolved. |
-| Required mode, ML-KEM is optional, missing or legacy only, or a recognized method permits IKEv1 | High finding |
 | The profile includes legacy Kyber and standard fallback is disabled | High compatibility finding |
-| Migration mode, no ML-KEM and no separate compatibility concern | Medium finding for a missing post-quantum proposal or a legacy Kyber profile. |
+| No ML-KEM and no separate compatibility concern | Medium finding for a missing post-quantum proposal or a legacy Kyber profile. |
 | ML-KEM present but IKE method unknown | Unknown |
-| Migration mode, ML-KEM present but IKEv1 permitted | Medium finding. Review the community IKE method in Q1. |
-| Remaining IKEv2-only cases | Meets goal. Migration accepts optional or mandatory ML-KEM. Required mode needs mandatory ML-KEM. |
+| ML-KEM present but IKEv1 permitted | Medium finding. Review the community IKE method in Q1. |
+| Remaining IKEv2-only cases | Meets goal. ML-KEM can be optional or required. |
 
 **Review** · Configured proposals cannot establish interoperability, installed hotfixes or successful rekeys. Check both ends and a tested fallback plan before removing standard proposals. [Check Point’s guidance](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm) describes the connectivity risk.
 
-Code · [Distinct selection](src/workflows/pqe/quantum.js#L172) · [Proposal interpretation](src/workflows/pqe/quantum.js#L220) · [Exchange labels](src/workflows/pqe/quantum.js#L287) · [Goal and fallback scoring](src/workflows/pqe/quantum.js#L322)
+Code · [Distinct selection](src/workflows/pqe/quantum.js#L172) · [Proposal interpretation](src/workflows/pqe/quantum.js#L221) · [Exchange labels](src/workflows/pqe/quantum.js#L288) · [Readiness and fallback scoring](src/workflows/pqe/quantum.js#L352)
 
 ## Q4 Tunnel settings
 
-Select the tunnel result directly under its community. A passing result reads **Tunnel cryptography meets baseline**. **Tunnel Cryptography Requires Improvement** identifies which custom ciphers or active DH groups fall below the app’s baseline. Expand **Technical Details** for each phase’s algorithms, active DH groups and the Phase 2 PFS setting. **Supported PQE Ciphers** lists the two presets and the custom options. In saved JSON, `criteria.Q4` identifies this baseline as `aes-gcm-dh19-v1`.
+Select the tunnel result directly under its community. A passing result reads **Tunnel cryptography meets baseline**. **Tunnel Cryptography Requires Improvement** identifies which custom ciphers or community DH groups fall below the app’s baseline. Expand **Technical Details** to see the algorithms, the DH groups checked and the Phase 2 PFS setting. **Supported PQE Ciphers** lists the two presets and the custom options. In saved JSON, `criteria.Q4` identifies this baseline as `aes-gcm-dh19-v2`.
 
 **Preset suites** · Q4 accepts either [Suite-B preset in SmartConsole](https://sc1.checkpoint.com/documents/R82/SmartConsole_OLH/EN/CP_R82_SmartConsole_OLH.pdf#page=230) by name. VPN A, VPN B and missing or unrecognized suite names leave Q4 Unknown.
 
@@ -351,19 +349,18 @@ Select the tunnel result directly under its community. A passing result reads **
 
 **Custom ciphers** · Q4 reads `encryption-algorithm` in both phases, even when PFS is off. Each phase can use **AES-GCM-128** or **AES-GCM-256**, and the phases can use different sizes. A different cipher, including plain AES-128 or AES-256, is a finding. A missing cipher leaves that phase unverified. For GCM, Q4 treats the separate `data-integrity` field as informational even when the API returns a hash. PQE also reports positive integer `ike-p1-rekey-time` and `ike-p2-rekey-time` values without affecting the score.
 
-**Custom DH groups** · Q4 flags active groups below **19**, even alongside ML-KEM-1024. [Check Point’s R82.20 site-to-site VPN guide](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/IPsec-and-IKE.htm) lists groups 19 (256-bit ECP), 20 (384-bit ECP) and 21 (521-bit ECP) for both phases. Group 24 also passes the app’s numeric threshold. If it appears in the API reply, confirm that both gateways support it. Missing or unrecognized groups remain unverified.
+**Custom DH groups** · Q4 checks the community’s phase settings against a minimum of **19**. Q2 evaluates the multiple key exchange profile and proposal switches separately. Neither affects Q4. [Check Point’s R82.20 site-to-site VPN guide](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/IPsec-and-IKE.htm) lists groups 19 (256-bit ECP), 20 (384-bit ECP) and 21 (521-bit ECP) for both phases. Group 24 also passes the app’s numeric threshold. If it appears in the API reply, confirm that both gateways support it. Missing or unrecognized required groups remain unverified.
 
 | Where to look | What Q4 checks |
 | --- | --- |
-| Phase 1 standard proposal | `ike-phase-1.diffie-hellman-group` |
-| Phase 2 standard proposal | `ike-phase-2.ike-p2-pfs-dh-grp` when `ike-p2-use-pfs` is `true` |
-| Active multiple key exchange profiles | Each DH group in `key-exchange-methods` and in `additional-key-exchange-N-methods` for slots 1–7. Empty slots are unused. Phase 2 groups apply only with PFS enabled. |
+| Phase 1 | Always check `ike-phase-1.diffie-hellman-group`, even when `use-standard-proposal` is `false`. |
+| Phase 2 | Check `ike-phase-2.ike-p2-pfs-dh-grp` only when `ike-phase-2.ike-p2-use-pfs` is boolean `true`. |
 
-For example, AES-GCM-128 with group 19 in Phase 1 and AES-GCM-256 with group 20 in Phase 2 meet Q4 if all other active DH choices also meet the minimum. Adding a group 18 alternative to either active proposal raises a finding. Q5 checks PFS separately.
+In the **Branch Mesh** sample, AES-GCM-128 with group 19 in Phase 1 and AES-GCM-256 with group 20 in Phase 2 meet Q4. If the community’s Phase 2 group changes to 18, Q4 flags it only when PFS is enabled. Q5 checks PFS separately.
 
 A known gap gives a medium finding. With no known gap, missing evidence leaves Q4 Unknown. Otherwise Q4 meets the local baseline. Review [Check Point’s VPN encryption guidance](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Quantum-Safe-Key-Exchange.htm) separately for platform support. Passing Q4 establishes neither PFS nor live ML-KEM negotiation.
 
-Code · [Tunnel checks](src/workflows/pqe/quantum.js#L374)
+Code · [Tunnel checks](src/workflows/pqe/quantum.js#L434)
 
 ## Q5 Phase 2 PFS
 
@@ -377,11 +374,11 @@ Perfect Forward Secrecy (PFS) gives the gateways a fresh key exchange when they 
 | `false` | Review · Medium | Confirm that all VPN members support the selected Diffie-Hellman group before enabling PFS. |
 | Missing, null or any nonboolean value | Unknown | Check Phase 2 in SmartConsole. Strings such as `"true"` and numbers such as `1` cannot verify PFS. |
 
-Expand **Technical Details** to see the reported boolean for either result. The full print report shows this value automatically.
+Expand **Technical Details** to see the reported boolean for either result.
 
 An accepted Suite-B or Custom suite can pass Q4 and still have a Q5 finding. For presets, confirm the effective setting in SmartConsole because management may return inactive phase fields. Open the VPN community, go to **Encryption → Phase 2** and look for **Use Perfect Forward Secrecy**. See [Check Point’s IPsec and IKE guide](https://sc1.checkpoint.com/documents/R82.20/WebAdminGuides/EN/CP_R82.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/IPsec-and-IKE.htm).
 
-Code · [PFS check](src/workflows/pqe/quantum.js#L439)
+Code · [PFS check](src/workflows/pqe/quantum.js#L485)
 
 ## X1 Community access
 
@@ -438,25 +435,23 @@ Suppose a Suite-B-GCM-256 community returns this excerpt. The same logic applies
 
 | Check | Expected result |
 | --- | --- |
-| Q2 · Phase 1 | **Quantum Safe Key Exchange Disabled**. Phase 1 does not use the saved ML-KEM-1024 method. **Key exchange** shows **Standard only**. This is a medium finding for migration and a high finding when ML-KEM is required. |
+| Q2 · Phase 1 | **Quantum Safe Key Exchange Disabled**. Phase 1 does not use the saved ML-KEM-1024 method. **Key exchange** shows **Standard only**. This is a medium finding. |
 | Q2 · Phase 2 | **Phase 2 Key Exchange Depends on Phase 1**. PFS is off, so the separate exchange check is **N/A**. |
 | Q4 | **Meets goal**. The Suite-B-GCM-256 preset meets the local cipher and DH baseline. |
 | Q5 | **Review**. The community explicitly disables PFS. |
 
 Q1 and X1 use the community’s method and access fields separately, for **six results** in total. Follow the [Q2 SmartConsole steps](#q2-proposal-contents) to enable **Quantum Safe Key Exchange** and verify the flag on rerun. Check [Q5](#q5-phase-2-pfs) for Phase 2 PFS. A gateway diagnostic failure stays in the gateway report and API Collection.
 
-### Evidence and comparisons
+### Export reports
 
-- **Print summary / Save as PDF** includes gateway status, API Collection and community outcomes. **Print all community details** includes each result’s evidence and recommendation and expands **Technical Details** automatically. You can search these details in the app even when the section is closed.
+- **Save PDF report** downloads the readiness report directly from your browser. Use the clickable table of contents to reach the executive summary, managed gateways, individual communities and recommended actions. **Force ML-KEM** shows each managed gateway’s Kyber override. Read the community’s key exchange results to check standard fallback. External gateways appear within their communities.
+- The PDF uses the full completed assessment, including results hidden by filters. The browser builds it locally without contacting management or running gateway checks again. The offline sample uses simulated data. Reports from management can include sensitive names and addresses.
+- **Save JSON** preserves the complete `checkpoint-pqe/2` assessment, including the domain inventory, external gateway addresses, available diagnostics and every VPN result regardless of the current filter. Each result includes the evidence, recommendation and `technicalDetails` where available.
 - **Save redacted debug JSON** in **Export reports** or **API Collection** writes a separate `checkpoint-pqe-debug/1` file. It retains the API version, diagnostic mode, request counts, issues, community field summaries and grouped Unknown causes. Object names become aliases. It omits server and domain identifiers, gateway IP addresses, real UIDs, credentials, request bodies and raw replies. Review the settings and counts before sharing.
-- **Save JSON** preserves the complete assessment, including community and result IDs for comparison. **Save gateway CSV** includes domain inventory, external management status, external IP addresses and available diagnostics, even with no VPN checks. **Save VPN checks CSV** includes every VPN finding regardless of the current filter. It identifies the community by name and includes the evidence and recommendation. Both the full JSON and VPN checks CSV retain `technicalDetails` where available.
-- Export before changing scope, reloading or logging out. Full exports may contain sensitive hostnames, IP addresses, community names and UIDs.
-- **Compare assessments** accepts an earlier `checkpoint-pqe/2` JSON file with `scope.gatewayScope` set to `domain`, `scope.vpnScope` set to `community`, and the same source, management label, domain, API version, community UIDs, goal, gateway diagnostics and version check settings. Save a new baseline if either scope field is missing. The optional company label is for display.
-- The gateway comparison counts new, changed and missing gateways separately from VPN results. It checks names, types, versions and member diagnostics. A cluster counts once even if several members change. Missing gateways remain unverified.
-- Result IDs use the community, check and phase. A missing result stays unverified. A change from Review to Meets goal counts as a confirmed improvement only when the current report has no coverage warnings. For reports saved before Q2 included fallback, the comparison ignores the retired fallback rows and marks matching Q2 results **Criteria changed**. These results cannot count as confirmed improvements. If the earlier report lacks `criteria.Q4` or uses a different baseline version, the comparison marks matching Q4 results **Criteria changed** and excludes them from confirmed improvements. Other checks compare as usual.
+- Save the report before running another assessment, reloading or logging out. Store full reports securely because they can contain sensitive hostnames, IP addresses, community names and UIDs.
 - Live negotiation stays **Unverified**. PQE cannot confirm the installed revision, peer acceptance, active tunnel state or effective traffic. It does not assess Remote Access VPNs.
 
-Code · [Issue classification](src/workflows/pqe/debug.js) · [Report construction](src/workflows/pqe/report.js) · [Evidence summaries and redaction](public/insights.js) · [Browser comparisons and exports](public/report-ui.js)
+Code · [Issue classification](src/workflows/pqe/debug.js) · [Report construction](src/workflows/pqe/report.js) · [Evidence summaries and redaction](public/insights.js) · [Exports](public/report-ui.js) · [PDF report](public/pdf-report.js)
 
 ## Offline verification
 
@@ -487,7 +482,7 @@ The audit checks required keys, alternatives and allowed request keys against th
 | A missing profile or member | [VPN collector](src/workflows/pqe/collect.js) | [Collection tests](test/collect.test.js) |
 | Unexpected IKE method or proposal result | [VPN evaluator](src/workflows/pqe/quantum.js) | [VPN fixtures](test/quantum.test.js) |
 | Unverified gateway value | [SIC gate and parser](src/workflows/pqe/gateway.js) | [Output tests](test/gateway.test.js) and [framework polling](test/framework.test.js) |
-| Export or comparison differs | [Report fields](src/workflows/pqe/report.js) | [Report tests](test/report.test.js) |
+| Unexpected JSON export | [Report fields](src/workflows/pqe/report.js) | [Report tests](test/report.test.js) |
 
 ## Review workbook
 
@@ -497,11 +492,11 @@ Start with **Save redacted debug JSON** and one community on a known revision. A
 | --- | --- | --- |
 | Request | API version, context, command, sanitized body and response status | Does management accept this selector and details level? |
 | Community settings | Star or mesh type, `encryption-method`, `encryption-suite`, membership and exception counts | Do the community defaults match SmartConsole? Is the optional IKEv2 flag at the root of the community response? |
-| Custom tunnel settings | Each phase’s `encryption-algorithm`, standard DH group and active MKE choices | Does each phase use AES-GCM-128 or AES-GCM-256? Does any active DH choice fall below group 19? |
+| Custom tunnel settings | Each phase’s `encryption-algorithm`, Phase 1 `diffie-hellman-group` and Phase 2 `ike-p2-pfs-dh-grp` when PFS is enabled | Does each phase use AES-GCM-128 or AES-GCM-256? Is each required community DH group at least 19? |
 | Phase 2 PFS | `ike-phase-2.ike-p2-use-pfs` with the original JSON type | Does the returned boolean agree with the community’s effective Phase 2 setting in SmartConsole? |
 | Member release | Configured version, detected release and take, diagnostic mode and validation code | Does the member have a single CPshared package entry? Does the installed release agree with management? Use a fictional package example and omit the full listing. |
 | Proposal | Both phase objects and the referenced methods | Does the community use the intended profile? Can a standard exchange or `none` avoid ML-KEM? |
-| Evaluation | Check ID, current result, expected result and reason | Which mapping, threshold or message needs a regression test? Check both goals and missing evidence. |
+| Evaluation | Check ID, current result, expected result and reason | Which mapping, threshold or message needs a regression test? Check how the result handles missing evidence. |
 
 ### Copy this discrepancy record
 

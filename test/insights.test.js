@@ -3,7 +3,6 @@ import test from "node:test";
 import {reportFor} from "../src/workflows/pqe/report.js";
 import {tracePhase} from "../src/workflows/pqe/debug.js";
 import {communityExchanges,communityFields,communityProposals,debugExport,evidenceParts,requestStats,unknownReasons} from "../public/insights.js";
-import {asCsv} from "../public/report-ui.js";
 import {groupFindings} from "../public/groups.js";
 
 function scenario(suite="vpn a",override=false) {
@@ -142,7 +141,7 @@ test("community details emphasize the actual evidence values and leave exported 
     ["Q1","Community details could not be read.",[]],
     ["Q2","ML-KEM-1024 is configured but inactive.",["ML-KEM-1024","inactive"]],
     ["Q2","use-standard-proposal = false.",["false"]],
-    ["Q4","Phase 1 AES-GCM-256 SHA384 DH 19 (MKE base).",["AES-GCM-256","SHA384","DH 19"]],
+    ["Q4","Phase 1 AES-GCM-256 SHA384 DH 19.",["AES-GCM-256","SHA384","DH 19"]],
     ["Q5","Perfect Forward Secrecy (PFS) is enabled for this VPN community.",["enabled"]],
     ["Q5","Perfect Forward Secrecy (PFS) is disabled for this VPN community.",["disabled"]],
     ["Q5","ike-phase-2.ike-p2-use-pfs = true",["true"]],
@@ -160,26 +159,27 @@ test("community details emphasize the actual evidence values and leave exported 
   }
 });
 
-test("Q4 suite recommendations export in one row and searches match the actual suite",()=>{
+test("Q4 recommends both suites and searches match the actual suite",()=>{
   const report=scenario("suite-b-gcm-128");
   assert.deepEqual(groupFindings(report,{query:"Suite-B-GCM-256"}),[]);
   const matches=groupFindings(report,{query:"Suite-B-GCM-128"});
   assert.ok(matches[0].objects.every(o=>o.branches.some(b=>b.rows.some(r=>r.check==="Q4"))));
-  const rows=asCsv(report).split(/\r?\n/);
-  assert.equal(rows.length,report.findings.length+1);
-  const q4=rows.filter(line=>line.includes('"Q4"'));
+  const q4=report.findings.filter(row=>row.check==="Q4");
   assert.equal(q4.length,2);
-  for (const line of q4) assert.match(line,/Tunnel cryptography meets baseline.*Suite-B-GCM-128.*Suite-B-GCM-256.*Custom DH groups/);
+  for (const row of q4) {
+    assert.equal(row.title,"Tunnel cryptography meets baseline");
+    assert.match(row.recommendation,/Suite-B-GCM-128.*Suite-B-GCM-256.*Custom DH groups/s);
+  }
 });
 
-test("VPN CSV includes the community method and one row per finding",()=>{
-  const report=scenario();
-  const [header,...rows]=asCsv(report).split("\r\n");
-  assert.match(header,/,vpnScope,/);
-  assert.match(header,/,ikeMethod,/);
-  assert.doesNotMatch(header,/peer|pair/i);
-  assert.equal(rows.length,report.findings.length);
-  assert.ok(rows.every(row=>row.includes('"community"') && row.includes('"IKEv2 only"')));
+test("full JSON keeps the IKE method with its community and findings reference that community",()=>{
+  const {scope,inventory,findings}=JSON.parse(JSON.stringify(scenario()));
+  assert.equal(scope.vpnScope,"community");
+  const methods=new Map(inventory.communities.map(c=>[c.uid,c.evidence.method]));
+  for (const row of findings) {
+    assert.equal(methods.get(row.communityUid),"IKEv2 only");
+    assert.ok(!("peer" in row || "pairId" in row));
+  }
 });
 
 test("a direct community flag is shown only when boolean and is independent of gateway values",()=>{

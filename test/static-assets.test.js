@@ -28,6 +28,12 @@ for (const [file, mime] of [
   ["workbench.css", "text/css; charset=utf-8"],
   ["workbench.js", "text/javascript; charset=utf-8"],
   ["insights.js", "text/javascript; charset=utf-8"],
+  ["pdf-report.js", "text/javascript; charset=utf-8"],
+  ["pdf-model.js", "text/javascript; charset=utf-8"],
+  ["pdf-layout.js", "text/javascript; charset=utf-8"],
+  ["vendor/pdf-lib.js", "text/javascript; charset=utf-8"],
+  ["pdf-cover.png", "image/png"],
+  ["pdf-brand.png", "image/png"],
   ["groups.js", "text/javascript; charset=utf-8"],
   ["creator-avatar.png", "image/png"]
 ]) {
@@ -47,6 +53,36 @@ test("the results sidebar starts with search and filters without a layout switch
   assert.doesNotMatch(nav, /data-group|result-view-switch|Infrastructure|Categories/);
   assert.match(nav, /^\s*<div class="wb-filters">\s*<input\b[^>]*id="search"/);
   assert.match(nav, /id="status"[\s\S]*id="severity"[\s\S]*id="navList"/);
+});
+
+test("assessment scope starts with gateway checks and needs no goal selector", async () => {
+  const html=(await request("/")).body.toString();
+  const app=(await request("/app.js")).body.toString();
+  const report=(await request("/report-ui.js")).body.toString();
+  for (const source of [html,app,report]) {
+    assert.doesNotMatch(source,/Post-quantum goal|Migration readiness|Require post-quantum exchange|scopeHelp|id="goal"|\$\("goal"\)/i);
+  }
+  assert.match(html,/id="scanButton"[^>]*aria-describedby="selection"/);
+  assert.match(html,/id="scopeFields">\s*<div class="gateway-check"[\s\S]*id="communityList"/);
+  assert.match(app,/goal:\s*"readiness"/);
+});
+
+test("reports offer direct PDF and both JSON downloads without import, print or comparison controls",async()=>{
+  const html=(await request("/")).body.toString();
+  const menu=html.match(/<details\b[^>]*id="exportMenu"[^>]*>([\s\S]*?)<\/details>/)?.[1];
+  assert.ok(menu);
+  assert.deepEqual([...menu.matchAll(/<button id="([^"]+)"[^>]*>([^<]+)<\/button>/g)].map(m=>m.slice(1)),[
+    ["pdf","Save PDF report"],["json","Save JSON"],["debug","Save redacted debug JSON"]
+  ]);
+  assert.match(html,/id="pdfStatus"[^>]*role="status"/);
+  const report=(await request("/report-ui.js")).body.toString();
+  assert.match(report,/await import\("\.\/pdf-report\.js"\)/);
+  assert.match(report,/type:"application\/pdf"/);
+  assert.doesNotMatch(html,/type="file"|<dialog|CSV|printView|Print summary|Print all|Compare assessments|comparison/i);
+  for (const path of ["/app.js","/report-ui.js"]) {
+    const js=(await request(path)).body.toString();
+    assert.doesNotMatch(js,/window\.print\(|afterprint|text\/csv|reportButton|gatewayCsv|asCsv|comparison|importStatus/);
+  }
 });
 
 test("gateway diagnostics start checked and can be cleared at login", async () => {

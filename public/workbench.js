@@ -243,5 +243,5 @@ export function workbench(renderCard,renderGateways,renderExternal) {
   $("digestLink").prepend(icon("information"));
   $("vpnGuide").prepend(icon("guide"));
   $("vpnGuide").href=$("guideLink").href;
-  return {show,draw,clear};
+  return {show,clear};
 }

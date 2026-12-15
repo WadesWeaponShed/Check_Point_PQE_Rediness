@@ -489,7 +489,7 @@ test("Q4 names the passing check and explains both presets and custom choices wi
   assert.equal(result("Q4").status, "finding");
   assert.equal(result("Q4").title, "Tunnel Cryptography Requires Improvement");
   assert.match(result("Q4").evidence, /Diffie-Hellman Group 18 for Phase 1/);
-  assert.match(result("Q4").technicalDetails, /Phase 1.*DH Group 18 \(standard\)/);
+  assert.match(result("Q4").technicalDetails, /Phase 1.*DH Group 18/);
   assert.match(result("Q4").recommendation, /select Diffie-Hellman Group 19 or higher/);
   assert.doesNotMatch(result("Q4").recommendation, /configure AES-GCM/);
   assert.match(result("Q4").recommendation, /Suite-B-GCM-128/);
@@ -521,64 +521,72 @@ test("Q4 accepts either AES-GCM size in each phase independently of the inactive
   }
 });
 
-test("Q4 requires DH 19 or higher for each active standard proposal even with a strong MKE profile", () => {
+test("Q4 requires the community DH fields even with standard fallback disabled and a strong MKE profile", () => {
   const { one, two, result } = fixture();
   for (const [phase, field] of [[one, "diffie-hellman-group"], [two, "ike-p2-pfs-dh-grp"]]) {
-    phase["use-standard-proposal"] = true;
-    for (const n of [1, 2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 24]) {
-      phase[field] = "group-" + n;
-      const q4 = result("Q4");
-      assert.equal(q4.status, n < 19 ? "finding" : "met", field + " " + n);
-      if (n < 19) assert.match(q4.recommendation, /\b19\b/);
+    for (const standard of [true, false, undefined]) {
+      phase["use-standard-proposal"] = standard;
+      for (const n of [1, 2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 24]) {
+        phase[field] = "group-" + n;
+        const q4 = result("Q4");
+        assert.equal(q4.status, n < 19 ? "finding" : "met", field + " " + n);
+        if (n < 19) assert.match(q4.recommendation, /\b19\b/);
+      }
+      for (const invalid of [undefined, "unknown", "group-99"]) {
+        phase[field] = invalid;
+        assert.equal(result("Q4").status, "unknown");
+      }
     }
-    delete phase[field];
-    assert.equal(result("Q4").status, "unknown");
-    phase[field] = "group-18";
-    phase["use-standard-proposal"] = false;
-    assert.equal(result("Q4").status, "met");
+    phase[field] = "group-19";
   }
 });
 
-test("Q4 flags low DH options in the MKE base and additional slots even with ML-KEM-1024", () => {
-  const { profile, one, result } = fixture();
+test("Q4 uses the custom phase groups independently of MKE base groups, slots and profile availability", () => {
+  const { profile, one, two, result } = fixture();
   one["encryption-algorithm"] = "aes-gcm-128";
+  two["ike-p2-pfs-dh-grp"] = "group-20";
+  two["diffie-hellman-group"] = "group-2";
+  one["ike-p2-pfs-dh-grp"] = "group-5";
+  const expected = result("Q4");
+  assert.equal(expected.status, "met");
+  assert.match(expected.evidence, /Phase 1 AES-GCM-128.*DH 19.*Phase 2 AES-GCM-256.*DH 20/);
   profile["additional-key-exchange-1-methods"] = ["ml-kem-1024"];
   for (const base of [["group-15"], ["group-20", "group-18"]]) {
     profile["key-exchange-methods"] = base;
     assert.equal(result("Q2", "Phase 1").status, "met");
-    assert.equal(result("Q4").status, "finding");
+    assert.deepEqual(result("Q4"), expected);
   }
+  profile["additional-key-exchange-7-methods"] = ["group-18", "none"];
+  assert.deepEqual(result("Q4"), expected);
+  delete profile["additional-key-exchange-7-methods"];
   delete profile["additional-key-exchange-1-methods"];
   assert.equal(result("Q2", "Phase 1").status, "unknown");
-  assert.equal(result("Q4").status, "finding");
-  profile["key-exchange-methods"] = ["group-19"];
-  profile["additional-key-exchange-1-methods"] = ["ml-kem-1024"];
-  profile["additional-key-exchange-7-methods"] = ["group-18", "none"];
-  assert.equal(result("Q4").status, "finding");
-  assert.match(result("Q4").technicalDetails, /DH Group 18 \(MKE slot 7\)/);
-  assert.match(result("Q4").recommendation, /Group 19 or higher/);
-  profile["additional-key-exchange-7-methods"] = ["group-20", "none"];
-  assert.equal(result("Q4").status, "met");
+  assert.deepEqual(result("Q4"), expected);
 });
 
-test("Q4 grades Phase 2 DH groups only with explicit PFS and ignores inactive MKE settings", () => {
+test("Q4 grades the Phase 2 DH group only with explicit PFS and checks the cipher either way", () => {
   const { profile, two, result } = fixture();
-  two["use-standard-proposal"] = true;
   two["ike-p2-pfs-dh-grp"] = "group-18";
   two["multiple-key-exchanges"] = { ...profile, uid: "other", "key-exchange-methods": ["group-17"] };
   for (const value of [false, undefined, "true"]) {
     two["ike-p2-use-pfs"] = value;
     assert.equal(result("Q4").status, "met");
+    assert.doesNotMatch(result("Q4").evidence, /Phase 2.*DH/);
     assert.equal(result("Q5").status, value === false ? "finding" : "unknown");
+    two["encryption-algorithm"] = "aes-256";
+    assert.equal(result("Q4").status, "finding");
+    assert.match(result("Q4").evidence, /AES-256 for Phase 2/);
+    assert.doesNotMatch(result("Q4").technicalDetails, /Phase 2.*DH/);
+    two["encryption-algorithm"] = "aes-gcm-256";
   }
-  two["ike-p2-pfs-dh-grp"] = "group-19";
   two["ike-p2-use-pfs"] = true;
   assert.equal(result("Q4").status, "finding");
-  assert.match(result("Q4").technicalDetails, /Phase 2.*DH Group 17 \(MKE base\)/);
-  assert.match(result("Q4").evidence, /Diffie-Hellman Group 17 for Phase 2/);
+  assert.match(result("Q4").technicalDetails, /Phase 2.*DH Group 18/);
+  assert.match(result("Q4").evidence, /Diffie-Hellman Group 18 for Phase 2/);
+  assert.doesNotMatch(result("Q4").technicalDetails, /DH Group 17|MKE/);
   assert.match(result("Q4").recommendation, /Group 19 or higher/);
   assert.equal(result("Q5").status, "met");
-  two["use-multiple-key-exchanges"] = false;
+  two["ike-p2-pfs-dh-grp"] = "group-19";
   assert.equal(result("Q4").status, "met");
 });
 
@@ -666,6 +674,8 @@ test("Incomplete community IKE and DH evidence never gives a positive result for
   }
   one["use-standard-proposal"] = true;
   snapshot.profiles = [];
+  assert.equal(result("Q4").status, "met");
+  delete one["diffie-hellman-group"];
   assert.equal(result("Q4").status, "unknown");
 });
 

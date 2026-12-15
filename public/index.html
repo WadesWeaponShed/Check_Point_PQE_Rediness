@@ -119,22 +119,19 @@
             <p class="topbar-description">Independent third-party tool. Not created, endorsed or supported by Check Point.</p>
           </div>
           <div class="actions">
-            <button id="scanButton" class="primary" form="scopeForm" aria-describedby="selection scopeHelp" disabled>Run assessment</button>
+            <button id="scanButton" class="primary" form="scopeForm" aria-describedby="selection" disabled>Run assessment</button>
             <button id="cancelScanButton" type="button" hidden>Cancel scan</button>
             <details class="export-menu" id="exportMenu" inert>
               <summary>Export reports</summary>
               <div class="export-options">
+                <button id="pdf" type="button">Save PDF report</button>
                 <button id="json" type="button">Save JSON</button>
-                <button id="gatewayCsv" type="button">Save gateway CSV</button>
-                <button id="csv" type="button">Save VPN checks CSV</button>
                 <button id="debug" type="button">Save redacted debug JSON</button>
-                <button id="print" type="button">Print summary / Save as PDF</button>
-                <button id="printAll" type="button">Print all community details</button>
-                <button id="reportButton" type="button" disabled>Compare assessments</button>
-                <p>The full JSON includes names and IDs for comparison. Debug JSON replaces object names and omits hostnames and IDs.</p>
+                <p>The PDF and full JSON can contain names and IP addresses. Debug JSON replaces names with aliases and omits addresses and IDs.</p>
               </div>
             </details>
             <button id="logoutButton">Log out</button>
+            <p id="pdfStatus" class="status-card" role="status" aria-atomic="true"></p>
           </div>
         </header>
 
@@ -143,10 +140,6 @@
             <details id="scopeDetails" open>
               <summary><span>Assessment scope</span><small id="selection" aria-live="polite"></small></summary>
               <fieldset id="scopeFields">
-                <div class="scope-fields">
-                  <label>Post-quantum goal<select id="goal"><option value="readiness">Migration readiness</option><option value="required">Require post-quantum exchange</option></select></label>
-                  <p id="scopeHelp" class="subtle" role="status"></p>
-                </div>
                 <div class="gateway-check" id="gatewayChoice">
                   <label class="check-row"><input type="checkbox" id="gatewayCheck" checked aria-describedby="gatewayHelp">Check the gateway ML-KEM override</label>
                   <p id="gatewayHelp" class="subtle">Includes all managed gateways and cluster members in this domain, even outside a VPN. Only targets that pass SIC receive <code>fw ctl get int use_mlkem_over_kyber</code>.</p>
@@ -178,7 +171,6 @@
               <div id="exchangeTable"></div>
             </details>
             <div class="notice" id="coverage" hidden></div>
-            <div class="notice" id="comparison" hidden></div>
             <div class="workbench" id="checksList">
               <nav class="wb-nav" aria-label="Gateway status and VPN checks">
                 <div class="wb-filters">
@@ -235,14 +227,5 @@
         <pre><code>mgmt_cli -r true set vpn-community-star name "MyStar" ike-phase-1.use-standard-proposal false ike-phase-2.use-standard-proposal false</code></pre>
       </div>
     </template>
-    <dialog id="reports" aria-labelledby="reportTitle">
-      <form method="dialog"><div class="table-head"><h2 id="reportTitle">Compare assessments</h2><button>Close</button></div></form>
-      <p id="reportContext"></p>
-      <p>Load an earlier community assessment saved as PQE JSON for the same management server, domain, API version, communities, goal and gateway diagnostic settings, including the version check. Files stay in this browser.</p>
-      <label>Earlier report<input id="import" type="file" accept=".json,application/json"></label>
-      <p id="importStatus" role="status"></p>
-      <button id="forget" hidden>Clear comparison</button>
-    </dialog>
-    <div id="printView" hidden></div>
   </body>
 </html>

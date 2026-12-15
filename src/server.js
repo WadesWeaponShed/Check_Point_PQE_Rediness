@@ -236,6 +236,8 @@ const files = new Map([["/","index.html"],["/index.html","index.html"],["/harden
   ["/digest.html","digest.html"],["/digest.css","digest.css"],["/digest.js","digest.js"],
   ["/login.css","login.css"],["/workbench.css","workbench.css"],["/workbench.js","workbench.js"],
   ["/creator-avatar.png","creator-avatar.png"],["/groups.js","groups.js"],["/insights.js","insights.js"],
+  ["/pdf-report.js","pdf-report.js"],["/pdf-layout.js","pdf-layout.js"],["/pdf-model.js","pdf-model.js"],
+  ["/vendor/pdf-lib.js","vendor/pdf-lib.js"],["/pdf-cover.png","pdf-cover.png"],["/pdf-brand.png","pdf-brand.png"],
   ["/styles.css","styles.css"],["/app.js","app.js"],["/report-ui.js","report-ui.js"],["/favicon.svg","favicon.svg"]]);
 const types={
   html:"text/html; charset=utf-8",

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { sampleScope, sampleSnapshot } from "../src/workflows/pqe/sample.js";
 import { reportFor } from "../src/workflows/pqe/report.js";
-import { asCsv, compare } from "../public/report-ui.js";
 import { debugExport } from "../public/insights.js";
 import { groupFindings } from "../public/groups.js";
 
@@ -18,6 +17,8 @@ test("sample report separates six domain gateways from three community assessmen
   assert.deepEqual(data.options,options);
   const report=reportFor(data,connection);
   assert.equal(report.format,"checkpoint-pqe/2");
+  assert.equal(report.criteria.Q4,"aes-gcm-dh19-v2");
+  assert.deepEqual(JSON.parse(JSON.stringify(report)),report);
   assert.equal(report.negotiation,"Unverified");
   assert.deepEqual(Object.keys(report.scope).sort(),["communityUids","domain","gatewayScope","goal","host","source","version","vpnScope"]);
   assert.equal(report.scope.vpnScope,"community");
@@ -43,6 +44,7 @@ test("sample report separates six domain gateways from three community assessmen
   for(const row of report.findings) {
     assert.deepEqual(Object.keys(row).sort(),["check","communityUid","evidence","id","owner","phase",
       "recommendation","rollback","severity","status","subject","title","validation",...(row.check==="Q2"?["exchange"]:[]),
+      ...(row.check==="Q2" && row.communityUid!=="logistics"?["exchangeMethods"]:[]),
       ...(["Q1","Q2","Q5","X1"].includes(row.check) || (row.check==="Q4" && row.communityUid==="logistics")?["technicalDetails"]:[])].sort());
   }
 });
@@ -97,22 +99,9 @@ test("the gateway export deduplicates UIDs without conflating two distinct gatew
   assert.equal(gateways.find(g=>g.uid==="depot").diagnostics[0].value,null);
 });
 
-test("domain-wide assessments cannot compare against older community-only gateway scope",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  const legacy=structuredClone(current);
-  delete legacy.scope.gatewayScope;
-  legacy.scopeId=createHash("sha256").update(JSON.stringify(legacy.scope)).digest("hex").slice(0,24);
-  assert.notEqual(current.scopeId,legacy.scopeId);
-  assert.throws(()=>compare(current,legacy),/same network/);
-});
-
-test("a saved pair-based report cannot be compared with a community assessment",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  const prior=structuredClone(current);
-  delete prior.scope.vpnScope;
-  prior.scopeId=createHash("sha256").update(JSON.stringify(prior.scope)).digest("hex").slice(0,24);
-  assert.notEqual(current.scopeId,prior.scopeId);
-  assert.throws(()=>compare(current,prior),/same network|community/i);
+test("the JSON scope ID includes the community and gateway inventory scopes",()=>{
+  const {scope,scopeId}=reportFor(sampleSnapshot(options),connection);
+  assert.equal(scopeId,createHash("sha256").update(JSON.stringify(scope)).digest("hex").slice(0,24));
 });
 
 test("community findings and IDs are independent of membership even for a large mesh or an empty community",()=>{
@@ -125,11 +114,10 @@ test("community findings and IDs are independent of membership even for a large 
     assert.equal(result.inventory.communities[0].evidence.members,size);
     assert.deepEqual(result.warnings,[]);
     assert.deepEqual(result.findings,current.findings);
-    assert.equal(compare(result,current).changes.size,0);
   }
 });
 
-test("community selection order and display-name changes preserve comparison identities",()=>{
+test("community selection order and display-name changes preserve scope and finding IDs",()=>{
   const data=sampleSnapshot(options);
   const first=reportFor(data,connection);
   data.options.communityUids.reverse();
@@ -141,10 +129,9 @@ test("community selection order and display-name changes preserve comparison ide
   assert.equal(first.scopeId,next.scopeId);
   assert.deepEqual(ids(first),ids(next));
   assert.equal(new Set(ids(first)).size,first.findings.length);
-  assert.ok(compare(next,first).summary.includes("0 missing"));
 });
 
-test("comparison rejects different goals, community selections, domains and report formats",()=>{
+test("scope IDs distinguish changes to scoring, community selection and domain",()=>{
   const original=reportFor(sampleSnapshot(options),connection);
   for (const other of [
     reportFor(sampleSnapshot({...options,goal:"required"}),connection),
@@ -152,10 +139,7 @@ test("comparison rejects different goals, community selections, domains and repo
     reportFor(sampleSnapshot(options),{...connection,domain:"Different domain"})
   ]) {
     assert.notEqual(other.scopeId,original.scopeId);
-    assert.throws(()=>compare(other,original),/same network/);
   }
-  assert.throws(()=>compare(original,{...original,format:"checkpoint-pqe/1"}),/valid/);
-  assert.throws(()=>compare(original,{...original,createdAt:"not a date"}),/valid/);
 });
 
 test("missing community details retain names and warn about incomplete coverage",()=>{
@@ -170,19 +154,10 @@ test("missing community details retain names and warn about incomplete coverage"
   assert.ok(report.inventory.gateways.some(g=>g.uid==="standalone"));
 });
 
-test("a missing or incompletely collected result cannot confirm an improvement",()=>{
-  const original=reportFor(sampleSnapshot(options),connection);
-  const next=structuredClone(original);
-  next.findings[0].status="met";
-  next.findings.splice(1,1);
-  assert.match(compare(next,original).summary,/1 confirmed improvements · 1 missing/);
-  next.warnings=["Partial coverage"];
-  assert.match(compare(next,original).summary,/0 confirmed improvements · 1 missing/);
-});
-
-for (const uid of ["partners","branches"]) test(`Q2 details for ${uid} stay searchable, export safely and compare with the earlier evidence format`,()=>{
+for (const uid of ["partners","branches"]) test(`Q2 details for ${uid} stay searchable in the full report and out of debug JSON`,()=>{
   const snapshot=sampleSnapshot({...options,communityUids:[uid]});
   snapshot.profiles[0].name="Private pilot profile";
+  snapshot.profiles[0]["key-exchange-methods"]=["group-19"];
   const report=reportFor(snapshot,connection);
   const phases=report.findings.filter(f=>f.check==="Q2");
   assert.equal(phases.length,2);
@@ -196,216 +171,94 @@ for (const uid of ["partners","branches"]) test(`Q2 details for ${uid} stay sear
   assert.deepEqual(section.objects[0].branches[0].rows,phases);
   assert.doesNotMatch(JSON.stringify(debugExport(report)),/Private pilot profile|technicalDetails/);
   assert.doesNotMatch(JSON.stringify(report),/mgmt_cli/);
-  const csv=asCsv(report);
-  assert.match(csv,/evidence,recommendation,technicalDetails/);
-  assert.ok(csv.includes(phases[0].technicalDetails));
-  const old=structuredClone(report);
-  for(const row of old.findings.filter(f=>f.check==="Q2")) {
-    row.evidence=row.technicalDetails;
-    delete row.technicalDetails;
-  }
-  assert.equal(compare(report,old).changes.size,0);
-  phases[0].technicalDetails=phases[0].technicalDetails.replace("DH 19","DH 20");
-  assert.equal(compare(report,old).changes.get(phases[0].id),"Evidence changed");
 });
 
-test("the new Q2 and Q4 wording alone does not count as a configuration change",()=>{
-  const snapshot=sampleSnapshot({...options,communityUids:["logistics"]});
+test("the default MKE base is omitted from Q2 while Q4 reports the custom phase groups",()=>{
+  const snapshot=sampleSnapshot({...options,communityUids:["branches"]});
+  assert.deepEqual(snapshot.profiles[0]["key-exchange-methods"],["group-15"]);
   const current=reportFor(snapshot,connection);
-  const prior=structuredClone(current);
-  const first=prior.findings.find(f=>f.check==="Q2" && f.phase==="Phase 1");
-  const second=prior.findings.find(f=>f.check==="Q2" && f.phase==="Phase 2");
-  const tunnel=prior.findings.find(f=>f.check==="Q4");
-  first.evidence="ML-KEM-1024 is configured but inactive. Quantum Safe Key Exchange is disabled (use-multiple-key-exchanges = false), so this community does not use multiple key exchanges in Phase 1. use-standard-proposal = true. Only the standard proposal is enabled.";
-  second.evidence="The reply does not identify any saved PQE methods. Quantum Safe Key Exchange is disabled (use-multiple-key-exchanges = false), so this community does not use multiple key exchanges in Phase 2. ike-p2-use-pfs = false. There is no independent Phase 2 key exchange.";
-  tunnel.evidence="Phase 1 AES-128 SHA256 DH 14 (standard). Phase 2 AES-128 SHA256";
-  for (const row of [first,second,tunnel]) delete row.technicalDetails;
-  assert.equal(compare(current,prior).changes.size,0);
+  const q4=current.findings.find(f=>f.check==="Q4");
+  assert.equal(q4.status,"met");
+  assert.match(q4.evidence,/Phase 1 AES-GCM-128.*DH 19.*Phase 2 AES-GCM-256.*DH 20/);
+  const phases=current.findings.filter(f=>f.check==="Q2");
+  assert.equal(phases.length,2);
+  for (const row of phases) {
+    assert.match(row.technicalDetails,/uses slot 1/);
+    assert.doesNotMatch(JSON.stringify(row),/DH 15|group[- ]15/i);
+  }
+  snapshot.profiles[0]["key-exchange-methods"]=["group-19"];
+  const updated=reportFor(snapshot,connection);
+  assert.deepEqual(updated.findings.find(f=>f.check==="Q4"),q4);
+  for (const phase of updated.findings.filter(f=>f.check==="Q2")) {
+    assert.match(phase.technicalDetails,/DH 19 and slot 1/);
+  }
+});
+
+test("Q2 and Q4 capture the inactive proposal and the custom DH group separately",()=>{
+  const snapshot=sampleSnapshot({...options,communityUids:["logistics"]});
   const phase=snapshot.communities[0]["ike-phase-1"];
   phase["multiple-key-exchanges"]["additional-key-exchange-1-methods"]=["ml-kem-768"];
   phase["diffie-hellman-group"]="group-15";
-  const changed=compare(reportFor(snapshot,connection),prior).changes;
-  assert.equal(changed.get(first.id),"Evidence changed");
-  assert.equal(changed.get(tunnel.id),"Evidence changed");
-  assert.equal(changed.size,2);
+  const {findings}=reportFor(snapshot,connection);
+  const first=findings.find(f=>f.check==="Q2" && f.phase==="Phase 1");
+  const second=findings.find(f=>f.check==="Q2" && f.phase==="Phase 2");
+  const tunnel=findings.find(f=>f.check==="Q4");
+  assert.match(first.technicalDetails,/additional-key-exchange-1-methods = ml-kem-768/);
+  assert.match(second.technicalDetails,/ike-p2-use-pfs = false/);
+  assert.match(tunnel.technicalDetails,/Phase 1.*DH Group 15/);
   phase["multiple-key-exchanges"]={"additional-key-exchange-3-methods":["ml-kem-1024"]};
-  assert.equal(compare(reportFor(snapshot,connection),current).changes.get(first.id),"Evidence changed");
+  const moved=reportFor(snapshot,connection).findings.find(f=>f.id===first.id);
+  assert.match(moved.technicalDetails,/additional-key-exchange-3-methods = ml-kem-1024/);
 });
 
-test("X1 changes in wording preserve comparisons, search and export for both access settings",()=>{
+test("X1 keeps access settings searchable and out of redacted debug JSON",()=>{
   const snapshot=sampleSnapshot(options);
   const current=reportFor(snapshot,connection);
-  const prior=structuredClone(current);
-  const csv=asCsv(current);
-  const rows=prior.findings.filter(row=>row.check==="X1");
-  for (const row of rows) {
+  for (const row of current.findings.filter(f=>f.check==="X1")) {
     const implied=row.communityUid==="partners";
-    assert.ok(csv.includes(row.technicalDetails.replaceAll("\n"," ")));
-    assert.ok(csv.includes(row.recommendation.replaceAll("\n\n"," ")));
-    row.evidence=(implied?"Implied acceptance applies to satellite gateways only.":"Implied acceptance is off.")+
-      " No excluded services. Wire Mode is off.";
-    delete row.technicalDetails;
+    assert.ok(row.technicalDetails.includes("encrypted-traffic.enabled = "+implied));
+    assert.match(row.technicalDetails,/wire-mode.allow-uninspected-encrypted-routing = false/);
   }
-  assert.equal(compare(current,prior).changes.size,0);
   const [section]=groupFindings(current,{query:"encrypted-traffic.community-members = satellite gateways only"});
   assert.deepEqual(section.objects.map(item=>item.title),["Partner-East"]);
   assert.doesNotMatch(JSON.stringify(debugExport(current)),/technicalDetails|encrypted-traffic|satellite gateways only/);
-  const partner=rows.find(row=>row.communityUid==="partners");
   const site=snapshot.communities.find(c=>c.uid==="partners");
   site["encrypted-traffic"]["community-members"]="both center and satellite gateways";
-  assert.equal(compare(reportFor(snapshot,connection),prior).changes.get(partner.id),"Evidence changed");
-  site["encrypted-traffic"]["community-members"]="satellite gateways only";
   site["excluded-services"]=[{name:"NTP"}];
   site["wire-mode"]={...site["wire-mode"],"allow-uninspected-encrypted-routing":true};
-  partner.evidence="Implied acceptance applies to satellite gateways only. Excluded from encryption — NTP. Wire Mode allows uninspected routing where applicable.";
-  const routing=reportFor(snapshot,connection);
-  assert.equal(compare(routing,prior).changes.size,0);
-  site["wire-mode"]["allow-uninspected-encrypted-traffic"]=true;
-  assert.equal(compare(reportFor(snapshot,connection),routing).changes.get(partner.id),"Evidence changed");
+  const partner=reportFor(snapshot,connection).findings.find(f=>f.check==="X1" && f.communityUid==="partners");
+  assert.match(partner.technicalDetails,/community-members = both center and satellite gateways/);
+  assert.match(partner.technicalDetails,/excluded-services = NTP/);
+  assert.match(partner.technicalDetails,/allow-uninspected-encrypted-routing = true/);
+  assert.match(partner.technicalDetails,/allow-uninspected-encrypted-traffic = false/);
 });
 
-test("Q1 keeps both IKE methods searchable and comparable with earlier reports",()=>{
+test("Q1 keeps both IKE methods searchable with the reported support flag",()=>{
   const snapshot=sampleSnapshot(options);
   snapshot.communities.find(c=>c.uid==="logistics").supportIkeV2=true;
   const current=reportFor(snapshot,connection);
-  const prior=structuredClone(current);
-  const csv=asCsv(current);
-  assert.equal(csv.split("\r\n").length,current.findings.length+1);
-  for (const row of prior.findings.filter(f=>f.check==="Q1")) {
+  for (const row of current.findings.filter(f=>f.check==="Q1")) {
     const fallback=row.communityUid==="logistics";
     const method=fallback?"prefer ikev2 but support ikev1":"ikev2 only";
     const field="encryption-method = "+method;
     assert.equal(row.technicalDetails,field+(fallback?". supportIkeV2 = true":""));
-    assert.ok(csv.includes(row.technicalDetails));
-    assert.ok(csv.includes(row.recommendation.replaceAll("\n\n"," ")));
+    assert.equal(row.status,fallback?"finding":"met");
     const [section]=groupFindings(current,{query:field});
     assert.ok(section.objects.some(o=>o.title===row.subject));
-    row.evidence=fallback?"Community encryption-method is Prefer IKEv2, allow IKEv1. Community supportIkeV2 = true.":
-      "Community encryption-method is IKEv2 only.";
-    delete row.technicalDetails;
   }
-  assert.equal(compare(current,prior).changes.size,0);
-  const fallback=current.findings.find(f=>f.check==="Q1" && f.communityUid==="logistics");
-  snapshot.communities.find(c=>c.uid==="logistics")["encryption-method"]="ikev2 only";
-  assert.equal(compare(reportFor(snapshot,connection),prior).changes.get(fallback.id),"Now meets goal");
 });
 
-test("Q5 keeps the PFS flag searchable and comparable with the original inline evidence",()=>{
+test("Q5 keeps the Phase 2 PFS flag searchable independently of Q4",()=>{
   const current=reportFor(sampleSnapshot(options),connection);
-  const prior=structuredClone(current);
-  const csv=asCsv(current);
-  for (const row of prior.findings.filter(f=>f.check==="Q5")) {
+  for (const row of current.findings.filter(f=>f.check==="Q5")) {
     const enabled=row.communityUid!=="logistics";
     const flag="ike-phase-2.ike-p2-use-pfs = "+enabled;
     assert.equal(row.technicalDetails,flag);
-    assert.ok(csv.includes(flag));
-    assert.ok(csv.includes(row.evidence));
+    assert.equal(row.status,enabled?"met":"finding");
+    assert.equal(row.severity,enabled?"info":"medium");
     const [section]=groupFindings(current,{query:flag});
     assert.ok(section.objects.some(o=>o.title===row.subject));
-    row.evidence=flag+". Perfect Forward Secrecy is "+(enabled?"on":"off")+" for the community.";
-    delete row.technicalDetails;
   }
-  assert.equal(compare(current,prior).changes.size,0);
-  const changed=sampleSnapshot(options);
-  changed.communities.find(c=>c.uid==="branches")["ike-phase-2"]["ike-p2-use-pfs"]=false;
-  const q5=current.findings.find(f=>f.check==="Q5" && f.communityUid==="branches");
-  assert.equal(compare(reportFor(changed,connection),prior).changes.get(q5.id),"Previously meets goal");
-});
-
-test("older reports with separate fallback results stay comparable without false improvements or missing rows",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  const prior=structuredClone(current);
-  const proposals=prior.findings.filter(f=>f.check==="Q2");
-  for(const f of proposals) {
-    prior.findings.push({...f,id:"legacy-"+f.id,check:"Q3"});
-    delete f.exchange;
-    f.status="finding";
-  }
-  const {summary,changes}=compare(current,prior);
-  assert.equal(changes.size,proposals.length);
-  for (const f of proposals) assert.equal(changes.get(f.id),"Criteria changed · review Q2");
-  assert.match(summary,/0 confirmed improvements · 0 missing/);
-  assert.doesNotMatch(asCsv(current),/"Q3"/);
-  assert.ok(prior.findings.some(f=>f.check==="Q3"));
-  assert.throws(()=>asCsv(prior),/VPN/);
-});
-
-test("the Q4 and Q5 split cannot turn an earlier combined finding into a confirmed improvement",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  const prior=structuredClone(current);
-  const q4=prior.findings.find(f=>f.check==="Q4" && f.communityUid==="partners");
-  const q5=prior.findings.find(f=>f.check==="Q5" && f.communityUid==="partners");
-  prior.findings=prior.findings.filter(f=>f.check!=="Q5");
-  q4.status="finding";
-  q4.evidence="Review PFS";
-  const result=compare(current,prior);
-  assert.match(result.summary,/0 confirmed improvements/);
-  assert.match(result.changes.get(q4.id),/Criteria changed/);
-  assert.equal(result.changes.get(q5.id),"New result");
-  const updated=structuredClone(current);
-  updated.findings.find(f=>f.id===q5.id).status="finding";
-  assert.match(compare(current,updated).summary,/1 confirmed improvements/);
-  assert.match(asCsv(current),/"Q5","finding","medium".*ike-p2-use-pfs = false/);
-});
-
-test("Q4 distinguishes a revised DH and AES-GCM baseline from a configuration improvement",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  assert.equal(current.criteria.Q4,"aes-gcm-dh19-v1");
-  const prior=structuredClone(current);
-  const q4=prior.findings.find(f=>f.check==="Q4" && f.communityUid==="partners");
-  q4.status="finding";
-  assert.match(compare(current,prior).summary,/1 confirmed improvements/);
-  for(const criteria of [undefined,{Q4:"different"}]) {
-    prior.criteria=criteria;
-    const {changes,summary}=compare(current,prior);
-    assert.equal(changes.get(q4.id),"Criteria changed · review Q4");
-    assert.match(summary,/0 confirmed improvements/);
-    assert.ok(current.findings.filter(f=>f.check!=="Q4").every(f=>!changes.has(f.id)));
-  }
-});
-
-test("CSV export and comparison reject unrelated checks and legacy reports",()=>{
-  const report=reportFor(sampleSnapshot(options),connection);
-  const [header]=asCsv(report).split("\r\n");
-  assert.doesNotMatch(header,/package|layer|rule|hitCount|expiryDays|months/i);
-  for (const other of [
-    {...report,format:"checkpoint-pqe/1"},
-    {...report,findings:[{...report.findings[0],check:"X2"}]}
-  ]) {
-    assert.throws(()=>asCsv(other),/VPN/);
-    assert.throws(()=>compare(report,other),/VPN/);
-  }
-});
-
-test("VPN CSV keeps evidence and recommendations and ignores legacy review data during export and comparison",()=>{
-  const current=reportFor(sampleSnapshot(options),connection);
-  const prior=structuredClone(current);
-  const row=prior.findings[0];
-  prior.reviews={[row.id]:{assignee:"Former reviewer",until:"2026-12-31",note:"Private note"}};
-  const csv=asCsv(prior);
-  const fields=csv.split("\r\n")[0].split(",");
-  for (const key of ["validation","rollback","owner","communityUid","id","assignee","until","note"]) {
-    assert.ok(!fields.includes(key),key);
-  }
-  for (const key of ["evidence","recommendation"]) {
-    assert.ok(fields.includes(key),key);
-    assert.ok(csv.includes(row[key].replace(/[\r\n]+/g," ").replaceAll('"','""')),key);
-  }
-  assert.equal(csv,asCsv(current));
-  assert.doesNotMatch(csv,/Former reviewer|Private note/);
-  assert.equal(compare(current,prior).changes.size,0);
-});
-
-test("CSV quotes untrusted fields and neutralizes spreadsheet formulas",()=>{
-  const report=reportFor(sampleSnapshot(options),connection);
-  const row=report.findings[0];
-  row.subject='=1+2';
-  row.evidence=' +evidence, "with quotes"';
-  const csv=asCsv(report);
-  assert.ok(csv.includes("'=1+2"));
-  assert.ok(csv.includes("' +evidence, "+'""with quotes""'));
-  assert.ok(csv.includes("Unverified"));
-  assert.equal(csv.split("\r\n").length,report.findings.length+1);
 });
 
 test("gateway evidence is member-scoped, exported safely and changes the assessment scope",()=>{
@@ -417,10 +270,10 @@ test("gateway evidence is member-scoped, exported safely and changes the assessm
   const hq=report.inventory.gateways.find(g=>g.uid==="hq");
   assert.deepEqual(hq.diagnostics,[{name:"Chicago-Hub",sic:"communicating",value:1,reason:""}]);
   assert.doesNotMatch(JSON.stringify(report),/sensitive information/);
-  assert.doesNotMatch(asCsv(report),/Chicago-Hub|SIC communicating|,peer,/);
-  assert.match(asCsv(report),/Standard fallback allowed/);
+  assert.doesNotMatch(JSON.stringify(report.findings),/Chicago-Hub|SIC communicating|"peer":/);
+  assert.ok(report.findings.some(row=>row.exchange==="Standard fallback allowed"));
   const plain=reportFor(sampleSnapshot(options),connection);
-  assert.throws(()=>compare(report,plain),/same network/);
+  assert.notEqual(report.scopeId,plain.scopeId);
   assert.ok(plain.inventory.gateways.every(g=>!("diagnostics" in g)));
 });
 
@@ -438,7 +291,7 @@ test("the sample shows Chicago-Hub's override alongside the inactive proposal wi
   assert.deepEqual(rerun.findings,report.findings);
 });
 
-test("Distribution Centers explains the affected phases and preserves diagnostic values in search and CSV",()=>{
+test("Distribution Centers explains the affected phases and preserves searchable diagnostic values",()=>{
   const report=reportFor(sampleSnapshot({...options,communityUids:["logistics"]}),connection);
   const description=report.findings.find(f=>f.check==="Q4");
   assert.equal(description.title,"Tunnel Cryptography Requires Improvement");
@@ -447,16 +300,11 @@ test("Distribution Centers explains the affected phases and preserves diagnostic
   assert.doesNotMatch(description.evidence,/SHA|\(standard\)|ike-p2/);
   assert.match(description.recommendation,/Suite-B-GCM-128.*Suite-B-GCM-256.*configure AES-GCM-128 or AES-GCM-256 for both phases.*Group 19 or higher.*SmartConsole/s);
   assert.deepEqual(description.technicalDetails.split("\n"),[
-    "Phase 1 — AES-128, SHA-256, DH Group 14 (standard)",
+    "Phase 1 — AES-128, SHA-256, DH Group 14",
     "Phase 2 — AES-128, SHA-256",
     "Perfect Forward Secrecy — Disabled"
   ]);
   assert.equal(groupFindings(report,{query:"SHA-256"})[0].objects[0].branches[0].rows[0].id,description.id);
   assert.deepEqual(groupFindings(report,{query:"Suite-B-GCM-256"}),[]);
-  const csv=asCsv(report);
-  assert.equal(csv.split(/\r?\n/).length,report.findings.length+1);
-  for (const row of report.findings.filter(f=>["Q2","Q4"].includes(f.check))) {
-    assert.ok(csv.includes(row.technicalDetails.replaceAll("\n"," ")));
-  }
   assert.doesNotMatch(JSON.stringify(debugExport(report)),/technicalDetails|DH Group 14/);
 });

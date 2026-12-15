@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sampleScope, sampleSnapshot } from "../src/workflows/pqe/sample.js";
 import { reportFor } from "../src/workflows/pqe/report.js";
-import { compare, gatewayCsv, gatewayView } from "../public/report-ui.js";
+import { gatewayView } from "../public/report-ui.js";
 import { debugExport, gatewayReleases } from "../public/insights.js";
-import { externalGatewaysByCommunity, groupFindings } from "../public/groups.js";
+import { externalGatewaysByCommunity, gatewayMatches, groupFindings } from "../public/groups.js";
 
 function assessment(diagnostics, source = "management") {
   return {
@@ -85,7 +85,7 @@ function gatewayReport(gatewayCheck=true) {
   return reportFor(data,{demo:true,inventory:sampleScope(),version:"v2.2",domain:"",label:"Sample network"});
 }
 
-test("the sample shows external peers only under Partner-East and keeps the domain CSV with diagnostics on or off",()=>{
+test("the sample shows external peers only under Partner-East and retains the full inventory in JSON with diagnostics on or off",()=>{
   for(const enabled of [true,false]) {
     assert.equal(externalGatewaysByCommunity(gatewayReport(enabled)).size,0);
     const inventory=sampleScope();
@@ -103,80 +103,69 @@ test("the sample shows external peers only under Partner-East and keeps the doma
     for(const filters of [{query:"Chicago-Hub"},{query:"Branch Mesh"},{severity:"high"},{status:"met"}]) {
       assert.equal(externalGatewaysByCommunity(report,filters).size,0);
     }
-    assert.match(gatewayCsv(report),/gatewayType,externallyManaged,ipAddress,gatewayOrMember/);
-    assert.ok(gatewayCsv(report).includes('"interoperable-device","true","192.0.2.15","Partner-Gateway"'));
+    const full=JSON.parse(JSON.stringify(report));
+    assert.deepEqual(full.inventory.gateways.filter(g=>g.externallyManaged),[partner]);
+    assert.deepEqual(full.inventory.communities.find(c=>c.uid==="partners").externalGatewayUids,["vendor"]);
     assert.doesNotMatch(JSON.stringify(debugExport(report)),/192\.0\.2\.15|Partner-Gateway/);
-    const prior=structuredClone(report);
     partner.ipAddress="";
-    assert.match(compare(report,prior).summary,/0 new · 1 changed/);
     assert.deepEqual(externalGatewaysByCommunity(report).get("partners").rows,[partner]);
     report.inventory.gateways=report.inventory.gateways.filter(g=>g!==partner);
     assert.equal(externalGatewaysByCommunity(report).size,0);
   }
 });
 
-test("a separate CSV exports all domain gateways, even with zero VPN checks", () => {
-  const report=gatewayReport();
-  const gateway=report.inventory.gateways.find(g=>g.uid==="standalone");
-  gateway.diagnostics[0].raw="private task log";
-  const csv=gatewayCsv(report);
-  assert.match(csv,/gatewayOrMember,gatewayVersion,sic,commandOutput/);
-  assert.match(csv,/Standalone-Gateway.*use_mlkem_over_kyber = 0/);
-  assert.match(csv,/Depot-Edge.*Not run/);
-  assert.doesNotMatch(csv,/private task log/);
-  assert.equal(csv.split("\r\n").length,7);
-  const config=gatewayReport(false);
-  config.inventory.gateways[0].name="=formula";
-  assert.match(gatewayCsv(config),/"'=formula"/);
-  assert.match(gatewayCsv(config),/Standalone-Gateway.*Not tested.*Not run/);
-  assert.doesNotMatch(gatewayCsv(config),/use_mlkem_over_kyber/);
-});
-
-test("gateway views, exports and comparisons ignore a legacy gateway IKE flag",()=>{
+test("gateway views ignore legacy IKE flags",()=>{
   for(const enabled of [true,false]) {
     const report=gatewayReport(enabled);
-    const previous=structuredClone(report);
-    previous.inventory.gateways[0].supportIkeV2=false;
-    previous.inventory.gateways[1].supportIkeV2=true;
-    assert.deepEqual(gatewayView(report,enabled),gatewayView(previous,enabled));
-    assert.doesNotMatch(JSON.stringify(gatewayView(previous,enabled)),/supportIkeV2|ikeWarning|Not reported/);
-    assert.equal(gatewayView(previous,enabled,"IKEv2").rows.length,0);
-    assert.equal(gatewayCsv(previous),gatewayCsv(report));
-    assert.doesNotMatch(gatewayCsv(report),/supportIkeV2|Not reported/);
-    assert.match(compare(report,previous).summary,/0 new · 0 changed/);
+    const expected=gatewayView(report,enabled);
+    report.inventory.gateways[0].supportIkeV2=false;
+    report.inventory.gateways[1].supportIkeV2=true;
+    assert.deepEqual(gatewayView(report,enabled),expected);
+    assert.doesNotMatch(JSON.stringify(gatewayView(report,enabled)),/supportIkeV2|ikeWarning|Not reported/);
+    assert.equal(gatewayView(report,enabled,"IKEv2").rows.length,0);
   }
 });
 
-test("configured version changes stay visible without running diagnostics",()=>{
+test("configured versions stay visible without running diagnostics",()=>{
   const report=gatewayReport(false);
-  const previous=structuredClone(report);
   report.inventory.gateways[0].version="R82.30";
   assert.equal(gatewayView(report,false).rows[0].version,"R82.30");
-  assert.match(gatewayCsv(report),/R82\.30/);
-  assert.match(compare(report,previous).summary,/0 new · 1 changed/);
-});
-
-test("gateway-only comparison counts new, changed and missing gateways regardless of order",()=>{
-  const original=gatewayReport();
-  const current=structuredClone(original);
-  const gateways=current.inventory.gateways.reverse();
-  assert.match(compare(current,original).summary,/Gateways · 0 new · 0 changed · 0 missing/);
-  gateways.find(g=>g.uid==="standalone").diagnostics[0].value=1;
-  gateways.splice(gateways.findIndex(g=>g.uid==="depot"),1);
-  gateways.push({uid:"new-unit",name:"Remote"});
-  const result=compare(current,original);
-  assert.match(result.summary,/Gateways · 1 new · 1 changed · 1 missing/);
-  assert.doesNotMatch(result.summary,/improvements|VPN checks/);
-  assert.equal(result.changes.size,0);
 });
 
 test("gateway search narrows the on-screen table and leaves the full export intact",()=>{
   const report=gatewayReport();
   const {summary,rows}=gatewayView(report,true,"  STANDALONE ");
-  assert.match(summary,/Showing 1 of 6 gateways/);
+  assert.match(summary,/Showing 1 of 5 gateways/);
   assert.deepEqual(rows.map(r=>r.name),["Standalone-Gateway"]);
-  assert.equal(gatewayCsv(report).split("\r\n").length,7);
-  assert.equal(gatewayView(report,true,"support status").rows.length,6);
+  assert.equal(report.inventory.gateways.length,6);
+  assert.equal(gatewayView(report,true,"support status").rows.length,5);
+});
+
+test("gateway status and search exclude external peers but retain managed gateways with failed SIC",()=>{
+  for (const enabled of [true,false]) {
+    const report=gatewayReport(enabled);
+    const {rows,summary}=gatewayView(report,enabled);
+    assert.deepEqual(rows.map(r=>r.uid),report.inventory.gateways.filter(g=>g.uid!=="vendor").map(g=>g.uid));
+    assert.ok(rows.some(r=>r.name==="Depot-Edge" && r.output==="Not run"));
+    assert.doesNotMatch(summary,/Showing/);
+    assert.match(summary,enabled ? /3 of 5 readings verified.*1 not run/ : /5 gateways · Configuration only/);
+    for (const query of ["Partner-Gateway","vendor","interoperable-device"]) {
+      assert.equal(gatewayMatches(report,{query}),false);
+      assert.deepEqual(gatewayView(report,enabled,query).rows,[]);
+    }
+    assert.ok(report.inventory.gateways.some(g=>g.name==="Partner-Gateway"));
+  }
+});
+
+test("an external-only inventory shows no managed gateways without suggesting a permission failure",()=>{
+  const report=gatewayReport();
+  report.inventory.gateways=report.inventory.gateways.filter(g=>g.externallyManaged);
+  const {rows,summary,hint}=gatewayView(report,true);
+  assert.deepEqual(rows,[]);
+  assert.match(summary,/No managed gateways found/);
+  assert.match(hint,/externally managed/);
+  assert.doesNotMatch(hint,/permissions/);
+  assert.ok(report.inventory.gateways.some(g=>g.name==="Partner-Gateway"));
 });
 
 function reportWithVersions() {
@@ -202,17 +191,13 @@ test("installed release and Jumbo Hotfix take are independent of the override an
     ["East (Branch Cluster)","R82","",null,"No CPshared line.","use_mlkem_over_kyber = 0","Kyber override off"],
     ["North (Branch Cluster)","R82","",null,"Not run","Not run","Script skipped."]
   ]);
-  const csv=gatewayCsv(report);
-  assert.match(csv,/configuredVersion,sic,commandOutput,details,installedRelease,jumboHotfixTake,versionReason/);
-  assert.match(csv,/West .*"R82","communicating","Unknown","Override unavailable\.","R82\.10","24"/);
-  assert.match(csv,/East .*"use_mlkem_over_kyber = 0".*"No CPshared line\."/);
-  assert.doesNotMatch(csv,/private log|"99"/);
+  assert.doesNotMatch(JSON.stringify(rows),/private log|"take":99/);
   const redacted=debugExport(report);
   assert.equal(redacted.versionCheck,true);
   assert.doesNotMatch(JSON.stringify(redacted),/R82|West|East|North|24|Branch Cluster|CPshared|private log/);
 });
 
-test("only R82 members below Take 41 receive the upgrade recommendation in the evidence and CSV",()=>{
+test("only R82 members below Take 41 receive the upgrade recommendation",()=>{
   const report=reportWithVersions();
   const cluster=report.inventory.gateways[0];
   cluster.version="R82.10";
@@ -230,13 +215,6 @@ test("only R82 members below Take 41 receive the upgrade recommendation in the e
   for (const row of [east,north]) {
     assert.match(row.pqeSupport,/ML-KEM/i);
     assert.equal(row.recommendation,"");
-  }
-  const [header,...records]=gatewayCsv(report).split("\r\n");
-  assert.match(header,/versionReason,pqeSupport,recommendation$/);
-  assert.equal(records.length,rows.length);
-  for (const row of rows) {
-    const record=records.find(line=>line.includes(row.name));
-    assert.ok(record?.endsWith('"'+row.pqeSupport+'","'+row.recommendation+'"'),row.name);
   }
 });
 
@@ -294,7 +272,6 @@ test("unverified versions and stale results after failed SIC cannot trigger upgr
     assert.doesNotMatch(row.pqeSupport,/Kyber|ML-KEM/i);
     assert.doesNotMatch(row.recommendation,/upgrade/i);
   }
-  assert.doesNotMatch(gatewayCsv(report),/upgrade/i);
 });
 
 test("version output requires the opt-in, successful SIC and a valid release and take together",()=>{
@@ -311,22 +288,28 @@ test("version output requires the opt-in, successful SIC and a valid release and
     const report=reportWithVersions();
     Object.assign(report.inventory.gateways[0].diagnostics[1],{release:"R82",take:40,versionReason:""});
     delete report.scope[option];
-    assert.doesNotMatch(gatewayCsv(report),/R82\.10|CPshared|installedRelease|jumboHotfixTake|pqeSupport|recommendation/);
     assert.equal(debugExport(report).versionCheck,undefined);
     assert.ok(gatewayView(report,true).rows.every(r=>!("release" in r) && !("take" in r) && !r.recommendation));
   }
 });
 
-test("installed release changes count once per cluster and comparison requires matching version scope",()=>{
-  const original=reportWithVersions();
-  for(const change of [{take:25},{release:"R82.20"},{versionReason:"Release differs from management."}]) {
-    const next=structuredClone(original);
-    Object.assign(next.inventory.gateways[0].diagnostics[0],change);
-    assert.match(compare(next,original).summary,/Gateways · 0 new · 1 changed/);
-  }
-  const legacy=structuredClone(original);
-  delete legacy.scope.versionCheck;
-  assert.throws(()=>compare(original,legacy),/scope and settings/);
+test("gateway JSON retains only verified member releases and excludes raw diagnostics",()=>{
+  const options={communityUids:[],goal:"readiness",gatewayCheck:true,versionCheck:true};
+  const snapshot=sampleSnapshot(options);
+  const connection={demo:true,inventory:sampleScope(),version:"v2.2",domain:"",label:"Sample network"};
+  const cluster=reportWithVersions().inventory.gateways[0];
+  snapshot.gateways=[cluster];
+  const report=reportFor(snapshot,connection);
+  const json=JSON.stringify(report);
+  assert.doesNotMatch(json,/private log|"take":99/);
+  const [gateway]=JSON.parse(json).inventory.gateways;
+  assert.deepEqual(gateway.diagnostics.map(d=>[d.name,d.release,d.take,d.value]),[
+    ["West","R82.10",24,null],["East","",null,0],["North","",null,null]
+  ]);
+  snapshot.options.versionCheck=false;
+  const plain=reportFor(snapshot,connection);
+  assert.notEqual(report.scopeId,plain.scopeId);
+  assert.ok(plain.inventory.gateways[0].diagnostics.every(d=>!("release" in d || "take" in d || "versionReason" in d)));
 });
 
 test("the offline gateway-only sample shows simulated versions with no extra management requests",()=>{
@@ -335,15 +318,17 @@ test("the offline gateway-only sample shows simulated versions with no extra man
   assert.equal(report.scope.versionCheck,true);
   assert.deepEqual(report.reads,[]);
   const {rows,summary}=gatewayView(report,true);
-  assert.match(summary,/Simulated.*4 of 6 releases and takes verified/);
+  assert.match(summary,/Simulated.*3 of 5 overrides verified.*4 of 5 releases and takes verified.*1 not run/);
   const standalone=rows.find(r=>r.uid==="standalone");
   assert.equal(standalone.release,"R82.10");
   assert.equal(standalone.take,24);
-  assert.match(gatewayCsv(report),/Standalone-Gateway.*"R82\.10","24"/);
+  const [reading]=report.inventory.gateways.find(g=>g.uid==="standalone").diagnostics;
+  assert.equal(standalone.release,reading.release);
+  assert.equal(standalone.take,reading.take);
   assert.doesNotMatch(JSON.stringify(debugExport(report)),/Standalone-Gateway|R82\.10/);
 });
 
-test("the default offline sample demonstrates one R82 upgrade in the gateway table and CSV",()=>{
+test("the default offline sample demonstrates one R82 upgrade in the gateway table",()=>{
   const inventory=sampleScope();
   const data=sampleSnapshot({communityUids:inventory.communities.map(c=>c.uid),goal:"readiness",gatewayCheck:true,versionCheck:true});
   const report=reportFor(data,{demo:true,inventory,version:"v2.2",domain:"",label:"Sample network"});
@@ -355,6 +340,4 @@ test("the default offline sample demonstrates one R82 upgrade in the gateway tab
   const [denver]=upgrades;
   assert.match(denver.pqeSupport,/Hybrid Kyber/i);
   assert.match(denver.recommendation,/upgrade.*Take 41 or higher.*ML-KEM/i);
-  const record=gatewayCsv(report).split("\r\n").find(line=>line.includes(denver.name));
-  assert.ok(record?.includes(denver.recommendation));
 });

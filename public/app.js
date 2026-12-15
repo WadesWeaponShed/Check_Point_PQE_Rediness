@@ -31,7 +31,7 @@ function auth(){
 function options(){
   const gatewayCheck=session?.gatewayCheck===true && $("gatewayCheck").checked;
   return {communityUids:Array.from($("communityList").querySelectorAll("input:checked"),box=>box.value),
-    goal:$("goal").value,gatewayCheck,...(gatewayCheck && $("versionCheck").checked?{versionCheck:true}:{})};
+    goal:"readiness",gatewayCheck,...(gatewayCheck && $("versionCheck").checked?{versionCheck:true}:{})};
 }
 function showMessage(message,state){
   $("runState").hidden=!message;
@@ -40,15 +40,10 @@ function showMessage(message,state){
 function selection(){
   const opts=options();
   const count=opts.communityUids.length, total=session.inventory.communities.length;
-  const goal=opts.goal==="required"?"Post-quantum required":"Migration readiness";
   const diagnostics=opts.gatewayCheck?(session.demo?"Simulated diagnostics":"Gateway diagnostics on")+
     (opts.versionCheck?" · Installed release and JHF take":""):"Configuration only";
-  const vpn=count?count+" of "+total+" VPN "+(total===1?"community":"communities")+" · "+goal:"No VPN communities selected";
+  const vpn=count?count+" of "+total+" VPN "+(total===1?"community":"communities"):"No VPN communities selected";
   $("selection").textContent="All gateways · "+vpn+" · "+diagnostics;
-  $("scopeHelp").textContent=!count?"Gateway inventory and optional diagnostics only. Select a VPN community to review its IKE method and exchange settings.":
-    opts.goal==="required"?"Flag any community proposal that allows an exchange without ML-KEM.":
-    "Check each community for ML-KEM and allow standard fallback during migration.";
-  $("goal").disabled=!count;
   $("versionCheck").disabled=!opts.gatewayCheck;
   $("scanButton").disabled=running;
   $("emptyTitle").textContent=count?"Ready to assess":"Ready to assess all gateways";
@@ -151,9 +146,9 @@ async function scan(){
   if(running||!session)return;
   const sessionId=session.sessionId, chosen=options();
   running=true;
-  $("exportMenu").open=false;
-  $("exportMenu").inert=$("results").inert=true;
-  $("scanButton").disabled=$("logoutButton").disabled=$("scopeFields").disabled=$("reportButton").disabled=true;
+  results.pauseExports();
+  $("results").inert=true;
+  $("scanButton").disabled=$("logoutButton").disabled=$("scopeFields").disabled=true;
   $("cancelScanButton").hidden=session.demo;
   $("cancelScanButton").disabled=false;
   $("scanButton").textContent="Assessing…";
@@ -190,7 +185,7 @@ async function scan(){
     $("scanButton").disabled=!session;
     $("scanButton").textContent=results.current()?"Run again":"Run assessment";
     $("results").inert=false;
-    $("exportMenu").inert=$("reportButton").disabled=!results.current();
+    $("exportMenu").inert=!results.current();
   }
 }
 $("cancelScanButton").onclick=async()=>{
@@ -201,6 +196,7 @@ $("cancelScanButton").onclick=async()=>{
 };
 $("logoutButton").onclick=async()=>{
   const current=session;
+  results.pauseExports();
   $("logoutButton").disabled=true;
   try {
     const {failures}=await api("logout",{sessionId:current.sessionId});

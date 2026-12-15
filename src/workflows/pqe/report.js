@@ -46,10 +46,11 @@ function versionReading(d) {
 function communityGateways(community, byUid, gatewayCheck) {
   const lists = community.type==="vpn-community-star"
     ? [community["center-gateways"],community["satellite-gateways"]] : [community.gateways];
-  const members=[], externalGatewayUids=[], seen=new Set();
-  let incomplete=false;
+  const members=[], externalGatewayUids=[], managedGatewayUids=[], seen=new Set();
+  let incomplete=false, membershipIncomplete=false;
   for (const list of lists) {
     if (!Array.isArray(list)) {
+      membershipIncomplete=true;
       incomplete=true;
       continue;
     }
@@ -58,7 +59,9 @@ function communityGateways(community, byUid, gatewayCheck) {
       if (seen.has(uid)) continue;
       seen.add(uid);
       const gateway=byUid.get(uid);
-      if (gateway?.externallyManaged) externalGatewayUids.push(uid);
+      if (!gateway) membershipIncomplete=true;
+      else if (gateway.externallyManaged) externalGatewayUids.push(uid);
+      else managedGatewayUids.push(uid);
       if (!gatewayCheck) continue;
       if (!gateway?.diagnostics.length) {
         incomplete=true;
@@ -72,6 +75,7 @@ function communityGateways(community, byUid, gatewayCheck) {
     }
   }
   return {
+    managedGatewayUids, membershipIncomplete,
     ...(externalGatewayUids.length ? {externalGatewayUids} : {}),
     ...(gatewayCheck ? {mlKemOverrides:{members,incomplete}} : {})
   };
@@ -88,6 +92,7 @@ export function reportFor(snapshot, connection, reads=[]) {
     const f = Object.fromEntries(fields.map(k=>[k,text(row[k])]));
     if (row.cause) f.cause=text(row.cause);
     if (f.check==="Q2") f.exchange=text(row.exchange)||"Unknown";
+    if (row.exchangeMethods) f.exchangeMethods=text(row.exchangeMethods);
     if (row.technicalDetails) f.technicalDetails=text(row.technicalDetails);
     if (!Object.hasOwn(rank,f.status)) f.status = "unknown";
     if (!Object.hasOwn(weight,f.severity)) f.severity = "info";

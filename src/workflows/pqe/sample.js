@@ -10,7 +10,7 @@ export function sampleScope() {
 }
 
 export function sampleSnapshot({communityUids,goal,gatewayCheck,versionCheck}) {
-  const profile = { uid:"mke", name:"Hybrid ML-KEM 768", "key-exchange-methods":["group-19"],
+  const profile = { uid:"mke", name:"Hybrid ML-KEM 768", "key-exchange-methods":["group-15"],
     "additional-key-exchange-1-methods":["ML-KEM-768"] };
   const gateways = [
     ["hq","Chicago-Hub","R82.20"],["west","Denver-Branch","R82"],
@@ -30,7 +30,9 @@ export function sampleSnapshot({communityUids,goal,gatewayCheck,versionCheck}) {
       "encrypted-traffic":{enabled:true,"community-members":"satellite gateways only"},
       "ike-phase-1":{...common["ike-phase-1"],"use-standard-proposal":true},
       "ike-phase-2":{...common["ike-phase-2"],"use-standard-proposal":true}},
-    {...tunnels[1],...common,gateways:gateways.slice(0,3)},
+    {...tunnels[1],...common,gateways:gateways.slice(0,3),
+      "ike-phase-1":{...common["ike-phase-1"],"encryption-algorithm":"aes-gcm-128","data-integrity":"sha256"},
+      "ike-phase-2":{...common["ike-phase-2"],"ike-p2-pfs-dh-grp":"group-20"}},
     {...tunnels[2],...common,"center-gateways":[gateways[0]],"satellite-gateways":[gateways[3]],
       "encryption-method":"prefer ikev2 but support ikev1",
       "ike-phase-1":{"use-multiple-key-exchanges":false,"use-standard-proposal":true,

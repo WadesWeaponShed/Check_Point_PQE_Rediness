@@ -7,7 +7,7 @@ const token = value => text(value).toLowerCase().replace(/[ _-]/g, "");
 const isBool = value => typeof value === "boolean";
 const group = /^group(1|2|5|1[4-9]|20|21|24)$/;
 const minDh = 19;
-export const q4Criteria = `aes-gcm-dh${minDh}-v1`;
+export const q4Criteria = `aes-gcm-dh${minDh}-v2`;
 const mlkem = /^mlkem(512|768|1024)$/;
 const kyber = /^kyber(512|768|1024)$/;
 const additionalMethod = method => method === "none" || mlkem.test(method) || kyber.test(method) || group.test(method);
@@ -37,6 +37,23 @@ export function usesMke(phase, second) {
   return phase?.["use-multiple-key-exchanges"] === true && (!second || phase["ike-p2-use-pfs"] === true);
 }
 
+// The community's DH settings and the base group of a multiple exchange
+// profile are independent. Phase 2 only has its own group with PFS on.
+function tunnelDh(phase, second) {
+  if (second && phase?.["ike-p2-use-pfs"] !== true) return null;
+  const field = second ? "ike-p2-pfs-dh-grp" : "diffie-hellman-group";
+  const match = group.exec(token(phase?.[field]));
+  return match ? Number(match[1]) : null;
+}
+
+function tunnelCipher(phase) {
+  const algorithm = token(phase?.["encryption-algorithm"]);
+  const aes = /^aes(gcm)?(128|192|256)$/.exec(algorithm);
+  if (aes) return (aes[1] ? "AES-GCM-" : "AES-") + aes[2];
+  if (/^(3?des|des40cp|cast|cast40|null)$/.test(algorithm)) return algorithm.toUpperCase();
+  return algorithm ? "Other cipher" : "Cipher unverified";
+}
+
 // Only field presence, enumerated names, booleans and list sizes cross this boundary.
 // A missing array must remain distinguishable from a returned empty array.
 export function communityEvidence(community) {
@@ -53,6 +70,8 @@ export function communityEvidence(community) {
   };
   const star=community.type==="vpn-community-star";
   const flag = value => isBool(value) ? value : null;
+  const {enabled, members, traffic, routing, excluded} = accessSettings(community, star);
+  const suite = suiteName(community["encryption-suite"]);
   const proposalFlags = phase => {
     const {methods: inactiveMethods} = inactivePqe(phase);
     return {
@@ -63,7 +82,12 @@ export function communityEvidence(community) {
   };
   return {
     command:star?"show-vpn-community-star":"show-vpn-community-meshed",
-    suite:suiteName(community["encryption-suite"]),
+    suite,
+    ...(suite==="Custom" ? {tunnel:[community["ike-phase-1"],community["ike-phase-2"]].map((phase,i)=>({
+      cipher:tunnelCipher(phase), dh:tunnelDh(phase,i===1)
+    }))} : {}),
+    access:{implied:flag(enabled),scope:enabled===true ? members || "" : "",traffic:flag(traffic),routing:flag(routing),
+      excluded:Array.isArray(excluded) ? excluded.length : null},
     method:ikeMethods.get(token(community["encryption-method"])) || "Unknown",
     ...(isBool(community.supportIkeV2) ? {supportIkeV2:community.supportIkeV2} : {}),
     phase1Flags:proposalFlags(community["ike-phase-1"]),
@@ -186,8 +210,7 @@ function feasible(slots, accept) {
   return slots.every(slot => assign(slot, new Set()));
 }
 
-// Keep every visible DH choice for Q4, even if incomplete slots prevent
-// Q2 from establishing which exchanges are possible.
+// Q2 uses the profile's base exchange and additional method slots.
 function mkeSettings(p) {
   const base = array(p["key-exchange-methods"]).map(token);
   const additional = [];
@@ -255,7 +278,9 @@ function proposal(phase, mke, second) {
   const classical = standard || feasible(slots, m => !mlkem.test(m) && !kyber.test(m));
   const mlKemMethods = [...new Set(methods.filter(m => mlkem.test(m)).map(m => m.replace(mlkem, "ML-KEM-$1")))];
   const state = mlKemMethods.length ? fallback ? "optional" : "required" : legacy ? "legacy" : "off";
-  const detail = `use-multiple-key-exchanges = true. ${name} uses ${base.map(m => "DH " + m.slice(5)).join(", ")} and ${details.join(", ")}. Standard proposal ${standard ? "enabled" : "disabled"}.`;
+  // Keep the default MKE base in the proposal calculation without calling it out in the report.
+  const baseText = base.length === 1 && base[0] === "group15" ? "" : base.map(m => "DH " + m.slice(5)).join(", ") + " and ";
+  const detail = `use-multiple-key-exchanges = true. ${name} uses ${baseText}${details.join(", ")}. Standard proposal ${standard ? "enabled" : "disabled"}.`;
   return { state, legacy, standard, classical, detail, mlKemMethods };
 }
 
@@ -388,7 +413,7 @@ const tunnelPass = "Tunnel cryptography meets baseline";
 const tunnelOptions = [
   ...Array.from(approvedPresets, ([suite, algorithms]) => `${suite} — ${algorithms}.`),
   "Custom encryption — Choose AES-GCM-128 or AES-GCM-256 independently for Phase 1 and Phase 2.",
-  `Custom DH groups — Use DH group ${minDh} (256-bit ECP), 20 (384-bit ECP) or 21 (521-bit ECP) for each active proposal. The Phase 2 group applies when PFS is enabled.`
+  `Custom DH groups — Use DH group ${minDh} (256-bit ECP), 20 (384-bit ECP) or 21 (521-bit ECP) for Phase 1 and, when PFS is enabled, Phase 2.`
 ].join("\n");
 
 function presetHardening(scope, suite) {
@@ -430,7 +455,7 @@ function tunnelImprovement(scope, badCiphers, weakDh, details, notes) {
   return finding;
 }
 
-function hardening(scope, phases, profiles) {
+function hardening(scope, phases) {
   const weakDh = [], badCiphers = [], missing = [], evidence = [], details = [];
   let hasGroup24 = false;
   phases.forEach((phase, i) => {
@@ -440,48 +465,23 @@ function hardening(scope, phases, profiles) {
     if (!cipher) missing.push(`${name} cipher`);
     else if (!/^aesgcm(128|256)$/.test(token(cipher))) badCiphers.push({name, cipher: cipher.toUpperCase()});
 
-    const sourcesByGroup = new Map();
-    function checkGroups(source, methods, additional = false) {
-      const valid = additional ? additionalMethod : method => group.test(method);
-      if (!methods?.length || !methods.every(valid)) {
-        missing.push(`${name} ${source} ${additional ? "methods" : "DH group"}`);
-      }
-      for (const method of new Set(methods)) {
-        if (!group.test(method)) continue;
-        const n = Number(method.slice(5));
-        if (!sourcesByGroup.has(n)) sourcesByGroup.set(n, []);
-        sourcesByGroup.get(n).push(source);
-      }
-    }
-    // Q5 scores PFS. Only an active Phase 2 exchange has a DH group to grade.
-    if (!i || phase?.["ike-p2-use-pfs"] === true) {
-      if (phase?.["use-standard-proposal"] !== false) {
-        checkGroups("standard", [token(phase?.[i ? "ike-p2-pfs-dh-grp" : "diffie-hellman-group"])]);
-      }
-      const mke = profiles[i];
-      if (mke) {
-        checkGroups("MKE base", mke.base);
-        if (!mke.additional.length) missing.push(`${name} additional exchange methods`);
-        for (const {i: slot, methods} of mke.additional) {
-          checkGroups(`MKE slot ${slot}`, methods, true);
-        }
-      } else if (phase?.["use-standard-proposal"] === false) {
+    // Q4 reads the community's custom fields independently of the Q2 proposal switches.
+    // Q5 checks the PFS flag itself. Only an explicit true activates the Phase 2 group.
+    const dh = tunnelDh(phase, i === 1);
+    if (i === 0 || phase?.["ike-p2-use-pfs"] === true) {
+      if (dh) {
+        if (dh === 24) hasGroup24 = true;
+        if (dh < minDh) weakDh.push(`Diffie-Hellman Group ${dh} for ${name}`);
+      } else {
         missing.push(`${name} DH group`);
       }
-    }
-    const dh = [];
-    for (const [n, sources] of sourcesByGroup) {
-      const source = sources.join(" and ");
-      dh.push(`DH ${n} (${source})`);
-      if (n === 24) hasGroup24 = true;
-      if (n < minDh) weakDh.push(`Diffie-Hellman Group ${n} for ${name}`);
     }
     const key = `ike-p${i + 1}-rekey-time`;
     const interval = phase?.[key];
     const rekey = Number.isSafeInteger(interval) && interval > 0 ? `(${key} = ${interval})` : "";
-    evidence.push([name, cipher.toUpperCase(), hash.toUpperCase(), ...dh, rekey].filter(Boolean).join(" "));
+    evidence.push([name, cipher.toUpperCase(), hash.toUpperCase(), dh && `DH ${dh}`, rekey].filter(Boolean).join(" "));
     const values = [cipher.toUpperCase(), hash.toUpperCase().replace(/^SHA(\d+)$/, "SHA-$1"),
-      ...dh.map(value => value.replace(/^DH /, "DH Group ")), rekey].filter(Boolean);
+      dh && `DH Group ${dh}`, rekey].filter(Boolean);
     details.push(name + " — " + (values.join(", ") || "Unverified"));
   });
   const fixes = [];
@@ -542,12 +542,17 @@ function impliedAccess(members) {
   return explanation + "\n\nFor example, a remote office that only requires access to a corporate web server could also be permitted to access file servers, databases, and other internal resources through the VPN.";
 }
 
-// A community setting cannot establish which rules or trusted interfaces are in use.
-function access(scope, community, star) {
+function accessSettings(community, star) {
   const accept = community["encrypted-traffic"], excluded = community["excluded-services"], wire = community["wire-mode"];
   const enabled = accept?.enabled;
   const members = star ? starScopes.get(token(accept?.["community-members"])) : "all gateways in this mesh community";
   const traffic = wire?.["allow-uninspected-encrypted-traffic"], routing = wire?.["allow-uninspected-encrypted-routing"];
+  return {enabled, members, traffic, routing, excluded};
+}
+
+// A community setting cannot establish which rules or trusted interfaces are in use.
+function access(scope, community, star) {
+  const {enabled, members, traffic, routing, excluded} = accessSettings(community, star);
   const wireOff = traffic === false && routing === false;
   const wireOn = traffic === true || routing === true;
   const hasExclusions = Array.isArray(excluded) && excluded.length > 0;
@@ -652,10 +657,9 @@ export function assessQuantum(snapshot) {
     }
 
     const phases = [community["ike-phase-1"], community["ike-phase-2"]];
-    const profiles = phases.map((phase, i) =>
-      usesMke(phase, i === 1) ? mkeSettings(profile(phase["multiple-key-exchanges"])) : null);
-    const proposals = phases.map((phase, i) => proposal(phase, profiles[i], i === 1));
-    proposals.forEach((result, i) => {
+    phases.forEach((phase, i) => {
+      const mke = usesMke(phase, i === 1) ? mkeSettings(profile(phase["multiple-key-exchanges"])) : null;
+      const result = proposal(phase, mke, i === 1);
       const phaseScope = { ...scope, phase: `Phase ${i + 1}` };
       const q2 = exchange(phaseScope, result, strict, community);
       if (approvedPresets.has(suite)) {
@@ -667,6 +671,7 @@ export function assessQuantum(snapshot) {
         }
       }
       q2.exchange = exchangeLabel(result, community);
+      if (result.mlKemMethods) q2.exchangeMethods = [...result.mlKemMethods, ...(result.legacy ? ["Kyber"] : [])].join(", ");
       // Keep compatibility warnings and alternate IKE paths visible.
       if (q2.exchange === mlKemRequired && q2.status === "met") {
         explainMlKem(q2, result.mlKemMethods, community);
@@ -679,7 +684,7 @@ export function assessQuantum(snapshot) {
       }
       rows.push(q2);
     });
-    rows.push(approvedPresets.has(suite) ? presetHardening(scope, suite) : hardening(scope, phases, profiles));
+    rows.push(approvedPresets.has(suite) ? presetHardening(scope, suite) : hardening(scope, phases));
   }
   return rows;
 }

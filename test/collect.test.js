@@ -5,7 +5,6 @@ import { assessQuantum, communityEvidence } from "../src/workflows/pqe/quantum.j
 import { reportFor } from "../src/workflows/pqe/report.js";
 import { communityExchanges, communityProposals, debugExport } from "../public/insights.js";
 import { groupFindings } from "../public/groups.js";
-import { asCsv, gatewayCsv } from "../public/report-ui.js";
 
 const secret = "sentinel-for-private-api-material";
 const deny = () => { throw Object.assign(new Error(secret), { statusCode: 403, response: { sid: secret } }); };
@@ -289,12 +288,11 @@ test("two inactive phases each have one searchable and exportable Standard only 
   assert.ok(rows.every(r=>r.check==="Q2" && r.title==="Quantum Safe Key Exchange Disabled" && r.status==="finding"));
   const [details]=groupFindings(report,{query:"additional-key-exchange-1-methods"});
   assert.deepEqual(details.objects.flatMap(o=>o.branches.flatMap(b=>b.rows)),rows);
-  const exported=asCsv(report).split("\r\n").filter(line=>line.includes('"Standard only"'));
-  assert.equal(exported.length,2);
-  for(const line of exported) {
-    assert.match(line,/"Q2".*ML-KEM-1024/);
-    assert.match(line,/additional-key-exchange-1-methods = ml-kem-1024/i);
-    assert.doesNotMatch(line,/[\r\n]/);
+  const exported=JSON.parse(JSON.stringify(report)).findings.filter(row=>row.exchange==="Standard only");
+  assert.deepEqual(exported,rows);
+  for(const row of exported) {
+    assert.match(row.evidence,/ML-KEM-1024/);
+    assert.match(row.technicalDetails,/additional-key-exchange-1-methods = ml-kem-1024/i);
   }
 });
 
@@ -464,6 +462,30 @@ test("only verified overrides appear and incomplete coverage stays distinct from
   }
 });
 
+test("custom community DH 19 and PFS DH 20 pass even when the embedded exchange profile uses DH 15",async()=>{
+  const phase={...activeProposal,"multiple-key-exchanges":{...profile,"key-exchange-methods":["group-15"],
+    "additional-key-exchange-1-methods":["ml-kem-1024"]}};
+  const detail={...mesh,gateways:[hub],"encryption-method":"ikev2 only","encryption-suite":"custom",
+    "ike-phase-1":{...phase,"encryption-algorithm":"aes-gcm-128","diffie-hellman-group":"group-19"},
+    "ike-phase-2":{...phase,"encryption-algorithm":"aes-gcm-256","ike-p2-use-pfs":true,"ike-p2-pfs-dh-grp":"group-20"}};
+  const inventory={communities:[mesh],warnings:[]};
+  const api=mock({"show-vpn-community-meshed":detail});
+  const data=await collect(api,"s","v2.2",{...options,communityUids:["mesh"]},undefined,inventory);
+  const report=reportFor(data,{inventory,label:"lab",version:"v2.2",domain:""});
+  const q4=report.findings.find(f=>f.check==="Q4");
+  assert.equal(q4.status,"met");
+  assert.match(q4.evidence,/Phase 1 AES-GCM-128 DH 19.*Phase 2 AES-GCM-256 DH 20/);
+  assert.doesNotMatch(q4.evidence,/DH 15|MKE/);
+  const proposals=report.findings.filter(f=>f.check==="Q2");
+  assert.equal(proposals.length,2);
+  for (const row of proposals) {
+    assert.equal(row.exchange,"ML-KEM required");
+    assert.match(row.technicalDetails,/Hybrid uses slot 1 \(ml-kem-1024\)/);
+    assert.doesNotMatch(JSON.stringify(row),/DH 15|group[- ]15/i);
+  }
+  assert.ok(!api.calls.some(c=>c.command==="show-multiple-key-exchanges"));
+});
+
 test("MyIntranet scores a one-member custom mesh once using the full community and embedded profile",async()=>{
   const inline={...profile,"key-exchange-methods":["group-15"],"additional-key-exchange-1-methods":["ml-kem-1024"]};
   const phase={"encryption-algorithm":"aes-gcm-128","data-integrity":"sha384","use-standard-proposal":true,
@@ -493,7 +515,7 @@ test("MyIntranet scores a one-member custom mesh once using the full community a
     assert.match(f.evidence,/sending a PQC proposal and a standard proposal/);
     assert.match(f.evidence,/continues the negotiation using the standard proposal\./);
     assert.doesNotMatch(f.evidence,/use-multiple-key-exchanges|Hybrid|DH 15|slot 1/);
-    assert.match(f.technicalDetails,/use-multiple-key-exchanges = true.*Hybrid.*DH 15.*slot 1 \(ml-kem-1024\).*Standard proposal enabled/);
+    assert.match(f.technicalDetails,/use-multiple-key-exchanges = true.*Hybrid uses slot 1 \(ml-kem-1024\).*Standard proposal enabled/);
     assert.equal(f.exchange,"Standard fallback allowed");
     assert.equal(f.status,"met");
   }
@@ -515,7 +537,7 @@ test("MyIntranet scores a one-member custom mesh once using the full community a
   const debug=debugExport(report);
   assert.deepEqual(debug.communities[0].phase2Flags,{multiple:true,standard:true,pfs:true});
   assert.doesNotMatch(JSON.stringify(debug),/Hybrid|hub|ml-kem-1024/);
-  const output=JSON.stringify([data,report,debug,asCsv(report),gatewayCsv(report)]);
+  const output=JSON.stringify([data,report,debug]);
   assert.doesNotMatch(output,/vpn-settings|certificates|sentinel-for-private-api-material/);
 });
 

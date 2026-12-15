@@ -36,7 +36,7 @@ export function requestStats(report) {
 
 export const versionEnabled=scope=>scope?.gatewayCheck===true && scope.versionCheck===true;
 
-// Keep the evidence as plain text for exports and comparisons. Only the
+// Keep the evidence as plain text for JSON exports. Only the
 // displayed values are emphasized, including IKE methods that allow IKEv1.
 const evidenceValues={
   Q1: /(?<=Community encryption-method is |encryption-method = )[^.\n]+|(?<=supportIkeV2 = )(?:true|false)|Prefer IKEv2, allow IKEv1|IKEv2 Only|VPN Communities → Select Community → Encryption → Encryption Method/g,
