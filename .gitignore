@@ -1,0 +1,41 @@
+# Dependencies, local catalogs and build output
+node_modules/
+.catalog-cache/
+coverage/
+output/
+dist/
+*.log
+
+# Keep assessments, debug exports and locally printed reports private
+reports/
+PQE-*.json
+PQE-*.csv
+*.pdf
+
+# Local credentials and certificates
+.env
+.env.*
+.npmrc
+.netrc
+.ssh/
+credentials/
+secrets/
+credentials.json
+secrets.json
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.kdbx
+id_rsa
+id_ed25519
+
+# Editor, operating system and local tool files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.codex/
+*.swp
+*.tmp
